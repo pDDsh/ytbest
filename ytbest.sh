@@ -848,7 +848,9 @@ bc_run() {
 	./blockcheck2.sh > "$4" 2>&1 &
 	BPID=$!
 	while kill -0 "$BPID" 2>/dev/null; do
-		DONE=$(cat "$RUN"/log.* "$RUN"/pre/log.* "$RUN"/blk/log.* 2>/dev/null | grep -c '^- curl_test_https')
+		# blocktest считает только свои логи: в $RUN/log.* могут лежать логи прошлого fix
+		if [ "$PH" = blocktest ] && [ -z "$HARD" ]; then DONE=$(cat "$RUN"/blk/log.* 2>/dev/null | grep -c '^- curl_test_https')
+		else DONE=$(cat "$RUN"/log.* "$RUN"/pre/log.* "$RUN"/blk/log.* 2>/dev/null | grep -c '^- curl_test_https'); fi
 		echo "state=running cnt=$DONE total=$FT mode=$PH node=$3 est_min=$FEST started=$T0" > "$STATUS"
 		for w in 1 2 3 4 5; do kill -0 "$BPID" 2>/dev/null && sleep 1; done
 	done
@@ -1154,7 +1156,7 @@ do_status() {
 	case "$cnt" in ''|*[!0-9]*) cnt=0 ;; esac; case "$total" in ''|*[!0-9]*) total=0 ;; esac; case "$started" in ''|*[!0-9]*) started=0 ;; esac
 	case "$state" in
 		running)
-			P=0; [ "${total:-0}" -gt 0 ] && P=$((cnt * 100 / total))
+			P=0; [ "${total:-0}" -gt 0 ] && P=$((cnt * 100 / total)); [ $P -gt 99 ] && P=99
 			EL=$(( ($(date +%s) - ${started:-0}) / 60 ))
 			case "$mode" in pre) mode="предпроверка" ;; main) mode="кандидаты" ;; extra) mode="расширенный набор" ;;
 				recheck) mode="перепроверка лидеров" ;; blocktest) mode="блок целиком" ;; esac
