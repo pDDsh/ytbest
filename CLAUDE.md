@@ -101,8 +101,11 @@ command line that contains that string. Regression: analyze output must equal 1.
   stop, lock during sniff, thresholds weak≥30, blocktest 0.20, apply n=12, quotes filter, -t validation).
 - Gemini's last review: no critical issues left.
 - 1.3 (2026-11-21, branch `ytbest-1.3`): all P0 from the council + reduced search in fix (SCR=2, FIN=3, FREP=8).
-  Mock-tested only. NOT yet verified on the router: P0.1 (run `ytbest blocktest -c`), real `uci -c export`,
-  site/image fetch sizes on real YouTube (image URL `i.ytimg.com/vi/obSH5F2DYvk/maxresdefault.jpg`, override `YTB_IMG_URL`).
+  Router 2026-11-21 01:30: installed; selftest ok (byte counting); `check` site+image 10/10 full downloads (>64 KB, no cut),
+  nodes = baseline; `blocktest -c` — blockcheck2 ACCEPTED the one-line block (3/3 lines recognised, 24 attempts):
+  current block 20/24 (www 8/8, sn-u14g55-jj 8/8, sn-ixh7yn7e 4/8). P0.1 verified. Still unverified on router:
+  `uci -c export` path (runs on next apply/undo), watchdog cron, recovery after real kill -9.
+  Image URL `i.ytimg.com/vi/obSH5F2DYvk/maxresdefault.jpg` (override `YTB_IMG_URL`).
 
 ## Model council 2026-11-21 (transcript: docs/council-2026-11-21-transcript.md)
 9 of 13 answered (Gemini/Kimi/Qwen/MiniMax failed with gateway errors). Consensus:
