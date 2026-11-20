@@ -89,7 +89,7 @@ sniffer on br-lan,tailscale0).
   last_block.txt,check.base,check.last,apply.state,apply.after,backup/}. Runtime: /tmp/ytbest.
 
 ## Testing
-`sh tests/mock/smoke.sh` and `sh tests/mock/edge13.sh` (42 PASS/FAIL cases for 1.3) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
+`sh tests/mock/smoke.sh` and `sh tests/mock/edge13.sh` (44 PASS/FAIL cases for 1.3) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
 Knobs in `tests/mock/env.sh`. For `fix` tests: `. tests/mock/env.sh; busybox sh $S fix -s` then poll
 `$S status`; `MOCK_HARSH=1|2|3` changes mock blockcheck2 pass rates (3 forces the extra pool).
 Mock utlscurl knobs: `MOCK_CUT` (% of site fetches cut at 14 KB), `MOCK_OLD=1` (1.2 utlscurl), `MOCK_IMG` (image size).
@@ -109,6 +109,10 @@ command line that contains that string. Regression: analyze output must equal 1.
   current block 20/24 (www 8/8, sn-u14g55-jj 8/8, sn-ixh7yn7e 4/8). P0.1 verified. Still unverified on router:
   `uci -c export` path (runs on next apply/undo), watchdog cron, recovery after real kill -9.
   Image URL `i.ytimg.com/vi/obSH5F2DYvk/maxresdefault.jpg` (override `YTB_IMG_URL`).
+- Gemini review of 1.3 (verified in thread «Получить ревью 1.3 от Gemini», file project-files/ytbest/review/): fixed —
+  recover() takes the lock; leftovers (exit_guard, inet zapret) cleaned only when no blockcheck2 and no bcw/TSPU test;
+  on_exit kills only own blockcheck2; analyze ladder uses attempt-normalised E[i,h] (equal attempts → identical to
+  1.1.2, verified by diff); INT/TERM/HUP traps on every locked command; apply interrupt hints `ytbest undo`.
 
 ## Model council 2026-11-21 (transcript: docs/council-2026-11-21-transcript.md)
 9 of 13 answered (Gemini/Kimi/Qwen/MiniMax failed with gateway errors). Consensus:

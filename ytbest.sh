@@ -72,15 +72,21 @@ recover() {
 	# $1=q — тихо (для cron)
 	[ -f "$FLAG" ] || [ -f "$FLAG.busy" ] || return 0
 	alive && return 0
+	# замок: cron-сторож и команда пользователя не должны чинить одновременно (ревью Gemini 1.3)
+	take_lock recover || return 0
+	[ -f "$FLAG" ] || [ -f "$FLAG.busy" ] || { release_lock; return 0; }
 	[ -f "$FLAG.busy" ] && [ ! -f "$FLAG" ] && mv "$FLAG.busy" "$FLAG" 2>/dev/null
 	[ "$1" = q ] || echo "Подбор ytbest был прерван аварийно, Zapret2 остался выключен — запускаю его обратно."
 	OB=$(own_bc_pids)
-	if [ -n "$OB" ]; then
-		kill $OB 2>/dev/null; sleep 2
-		pgrep -f '[b]lockcheck2.sh' >/dev/null 2>&1 || pkill -f '[e]xit_guard' 2>/dev/null
+	[ -n "$OB" ] && { kill $OB 2>/dev/null; sleep 2; }
+	# остатки (тестовый nfqws2, таблица inet zapret) убираем, только если чужого теста нет:
+	# ни одного blockcheck2, ни bcw/TSPU test — иначе это их nfqws2 с exit_guard
+	if ! pgrep -f '[b]lockcheck2.sh' >/dev/null 2>&1 && ! busy_other >/dev/null; then
+		pkill -f '[e]xit_guard' 2>/dev/null
 		nft list tables 2>/dev/null | grep -q 'inet zapret$' && nft delete table inet zapret 2>/dev/null
 	fi
 	restore_zapret
+	release_lock
 	echo "$(date '+%d.%m.%Y %H:%M:%S') восстановление: Zapret2 запущен после аварийного обрыва подбора" >> "$BASE/recover.log" 2>/dev/null
 	case "$(head -1 "$STATUS" 2>/dev/null)" in state=running*|state=starting*|state=analyzing*) echo "state=stopped" > "$STATUS" ;; esac
 	[ "$1" = q ] || { [ -f "$PART/meta" ] && echo "Найденное до обрыва сохранено: ytbest report partial"; }
@@ -214,7 +220,7 @@ do_start() {
 	fi
 	if W=$(busy_other); then echo "Сейчас нельзя: $W. Дождитесь окончания."; exit 1; fi
 	take_lock start || { busy_msg; exit 1; }
-	trap 'release_lock' EXIT
+	trap 'release_lock' EXIT; trap 'exit 1' INT TERM HUP
 
 	norm_candidates "$BASE/candidates.txt" "$RUN/cand.txt"
 	if grep -qE '[`$;&|<>\\"'"'"']' "$RUN/cand.txt"; then
@@ -233,7 +239,7 @@ do_start() {
 	rm -f "$RUN"/log.* "$RUN/deleg.log" "$RUN/report.txt" "$RUN/block.txt"
 	ZWAS=0; pgrep nfqws2 >/dev/null 2>&1 && ZWAS=1
 	echo "state=starting" > "$STATUS"
-	trap - EXIT   # замок забирает фоновая часть
+	trap - EXIT INT TERM HUP   # замок забирает фоновая часть
 	setsid /bin/sh "$0" _run "$REP" "$MODE" "$NR" "$EST" $NODES > "$RUN/run.log" 2>&1 < /dev/null &
 	sleep 1
 	echo "Запущено: узлов $NN, кандидатов $NC, повторов $REP, режим $MODE."
@@ -293,9 +299,10 @@ restore_zapret() {
 
 on_exit() {
 	[ -n "$BPID" ] && kill "$BPID" 2>/dev/null
-	pkill -f '[b]lockcheck2.sh' 2>/dev/null
-	pkill -f '[e]xit_guard' 2>/dev/null   # тестовый nfqws2 от blockcheck2 (только у него в команде exit_guard)
+	OB=$(own_bc_pids); [ -n "$OB" ] && kill $OB 2>/dev/null   # только свои blockcheck2, не TSPU test
 	sleep 1
+	# тестовый nfqws2 от blockcheck2 (только у него в команде exit_guard) — если чужих тестов нет
+	pgrep -f '[b]lockcheck2.sh' >/dev/null 2>&1 || busy_other >/dev/null || pkill -f '[e]xit_guard' 2>/dev/null
 	# остатки правил blockcheck2 (если его прервали) — убрать
 	nft list tables 2>/dev/null | grep -q 'inet zapret$' && nft delete table inet zapret 2>/dev/null
 	restore_zapret
@@ -455,6 +462,13 @@ analyze() {
 			for (k = 1; k <= nn; k++) for (mm in has) allok += OK[mm, node[k], 13, i] + OK[mm, node[k], 12, i]
 			dead[i] = (allok == 0)
 		}
+		# 1.3: у кандидатов разное число попыток (fix: отсев 2, финалисты 2+8). Сравниваем в долях,
+		# приведённых к максимуму попыток на узле; меньше попыток — доля с поправкой (ok/(n+1)),
+		# чтобы 2/2 не перевешивало 8/10. При равном числе попыток (start) E == OK — как в 1.1.2.
+		for (h = 1; h <= nh; h++) { TM[h] = 0; for (i = 1; i <= nc; i++) if (TOT[PRIM, hard[h], 13, i] > TM[h]) TM[h] = TOT[PRIM, hard[h], 13, i] }
+		for (i = 1; i <= nc; i++) { PE[i] = 0
+			for (h = 1; h <= nh; h++) { t = TOT[PRIM, hard[h], 13, i]; o = OK[PRIM, hard[h], 13, i]
+				E[i, h] = (t >= TM[h]) ? o : (t > 0 ? o * TM[h] / (t + 1) : 0); PE[i] += E[i, h] } }
 		print "--- Кандидаты (успешных попыток на трудных узлах) ---"
 		hdr = sprintf("%-3s %-9s", "N", (PRIM == "browser" ? "брауз1.3" : "curl1.3"))
 		for (h = 1; h <= nh; h++) hdr = hdr sprintf(" %-6s", "у" h)
@@ -465,7 +479,7 @@ analyze() {
 		for (i = 1; i <= nc; i++) ord[i] = i
 		for (a = 1; a <= nc; a++) for (b = a + 1; b <= nc; b++) {
 			x = ord[a]; y = ord[b]
-			if (P[y] > P[x] || (P[y] == P[x] && (C13[y] > C13[x] || (C13[y] == C13[x] && C12[y] > C12[x])))) { ord[a] = y; ord[b] = x }
+			if (PE[y] > PE[x] || (PE[y] == PE[x] && (C13[y] > C13[x] || (C13[y] == C13[x] && C12[y] > C12[x])))) { ord[a] = y; ord[b] = x }
 		}
 		for (a = 1; a <= nc; a++) {
 			i = ord[a]
@@ -479,24 +493,24 @@ analyze() {
 		for (h = 1; h <= nh; h++) print "у" h " = " hard[h]
 		print ""
 		# лесенка: жадное покрытие узлов
-		maxP = 0; for (i = 1; i <= nc; i++) if (P[i] > maxP) maxP = P[i]
+		maxP = 0; for (i = 1; i <= nc; i++) if (PE[i] > maxP) maxP = PE[i]
 		if (maxP == 0) { print "Ни одна строка не прошла ни одной попытки на трудных узлах. Блок не собран."; exit }
 		for (h = 1; h <= nh; h++) cov[h] = 0
 		nr = 0
 		while (nr < NR_MAX) {
 			best = 0; bg = -1
 			for (i = 1; i <= nc; i++) {
-				if (used[i] || P[i] == 0) continue
+				if (used[i] || PE[i] == 0) continue
 				if (cand[i] !~ /--payload=tls_client_hello/ && cand[i] ~ /--payload=/) continue
 				g = 0
-				for (h = 1; h <= nh; h++) { v = OK[PRIM, hard[h], 13, i] - cov[h]; if (v > 0) g += v }
-				sc = g * 100 + P[i] * 10 + C13[i] + C12[i] / 10
-				if (nr > 0 && g == 0 && P[i] < 0.5 * maxP) continue
+				for (h = 1; h <= nh; h++) { v = E[i, h] - cov[h]; if (v > 0) g += v }
+				sc = g * 100 + PE[i] * 10 + C13[i] + C12[i] / 10
+				if (nr > 0 && g == 0 && PE[i] < 0.5 * maxP) continue
 				if (sc > bg) { bg = sc; best = i }
 			}
 			if (!best) break
 			nr++; rung[nr] = best; used[best] = 1
-			for (h = 1; h <= nh; h++) if (OK[PRIM, hard[h], 13, best] > cov[h]) cov[h] = OK[PRIM, hard[h], 13, best]
+			for (h = 1; h <= nh; h++) if (E[best, h] > cov[h]) cov[h] = E[best, h]
 		}
 		print "--- Лесенка (порядок ступеней) ---"
 		for (r = 1; r <= nr; r++) {
@@ -608,7 +622,7 @@ write_conf() {
 	# $1 — новый конфиг. Копия рядом с $CONF (та же ФС) -> sync -> mv: при обрыве питания
 	# на месте либо старый файл целиком, либо новый целиком. Имя с точкой — uci его не читает.
 	uci_ok "$1" || { echo "uci не принял конфиг $1 — не записываю."; return 1; }
-	T="${CONF%/*}/.${CONF##*/}.ytbest-tmp"
+	case "$CONF" in */*) T="${CONF%/*}/.${CONF##*/}.ytbest-tmp" ;; *) T=".$CONF.ytbest-tmp" ;; esac
 	cp "$1" "$T" || { rm -f "$T"; echo "Не удалось записать $T"; return 1; }
 	sync
 	cmp -s "$1" "$T" || { rm -f "$T"; echo "Копия $T не совпала с исходником — не записываю."; return 1; }
@@ -944,7 +958,7 @@ block_test() {
 		echo "Проверка «блок одной строкой»: blockcheck2 ПРИНЯЛ (строк теста в логе: $SEEN, распознано: $MATCH, попыток: $ATT; логи: $RUN/blk/log.*)"
 	elif [ "$SEEN" -gt 0 ]; then
 		echo "Проверка «блок одной строкой»: строки теста в логе есть ($SEEN), но ytbest их НЕ распознал — blockcheck2 изменил строку. Пример из лога:"
-		cat "$RUN"/blk/log.* | grep -m1 '^- curl_test_https_tls13' | cut -c1-300 | sed 's/^/    /'
+		cat "$RUN"/blk/log.* | grep '^- curl_test_https_tls13' | head -1 | cut -c1-300 | sed 's/^/    /'
 	else
 		echo "Проверка «блок одной строкой»: blockcheck2 НЕ запустил тест блока (строк «- curl_test_https_tls13» нет). Первые ошибки из лога:"
 		cat "$RUN"/blk/log.* 2>/dev/null | grep -iE 'error|invalid|unknown|bad|fail|not found' | head -3 | cut -c1-200 | sed 's/^/    /'
@@ -1132,12 +1146,13 @@ do_apply() {
 			|| { echo "uci не принял новый конфиг — ничего не меняю."; return 1; }
 	fi
 	write_conf "$RUN/zapret2.new" || { echo "Конфиг не изменён."; return 1; }
+	touch "$RUN/apply.inserted"
 	state_put "$BK" "$(echo "$ONS" | tr -cd 'A-Za-z0-9_ .-')" "$(date '+%d.%m.%Y %H:%M')"
 	cp "$CONF" "$BASE/apply.after"
 	echo "Конфиг записан, перезапускаю Zapret2..."
 	if ! restart_zapret; then
 		echo "Zapret2 не запустился с новым конфигом — возвращаю как было."
-		write_conf "$BK" || cp "$BK" "$CONF"; restart_zapret || echo "Zapret2 не запускается и со старым конфигом — проверьте: /etc/init.d/zapret2 start; logread | grep zapret"; rm -f "$BASE/apply.state" "$BASE/apply.after"; return 1
+		rm -f "$RUN/apply.inserted"; write_conf "$BK" || cp "$BK" "$CONF"; restart_zapret || echo "Zapret2 не запускается и со старым конфигом — проверьте: /etc/init.d/zapret2 start; logread | grep zapret"; rm -f "$BASE/apply.state" "$BASE/apply.after"; return 1
 	fi
 	if [ -n "$PRE" ]; then
 		sleep 3
@@ -1161,12 +1176,13 @@ do_apply() {
 		fi
 		if [ $WORSE = 1 ]; then
 			echo "Стало заметно хуже — возвращаю прежний конфиг."
-			write_conf "$BK" || cp "$BK" "$CONF"; rm -f "$BASE/apply.state" "$BASE/apply.after"
+			rm -f "$RUN/apply.inserted"; write_conf "$BK" || cp "$BK" "$CONF"; rm -f "$BASE/apply.state" "$BASE/apply.after"
 			if restart_zapret; then echo "Вернул. Новый блок не вставлен."
 			else echo "Конфиг вернул, но Zapret2 НЕ запустился: /etc/init.d/zapret2 start; logread | grep -i zapret"; fi
 			return 1
 		fi
 	fi
+	rm -f "$RUN/apply.inserted"
 	echo
 	echo "Готово: работает блок 'ytbest'. Проверьте ДОМА 4K-ролик пару минут и айфон."
 	echo "Если хуже, чем было:  ytbest undo   (вернёт конфиг из $BK)"
@@ -1309,12 +1325,12 @@ do_blocktest() {
 	fi
 	if W=$(busy_other); then echo "Сейчас нельзя: $W."; return 1; fi
 	take_lock blocktest || { busy_msg; return 1; }
-	trap 'release_lock' EXIT
+	trap 'release_lock' EXIT; trap 'exit 1' INT TERM HUP
 	{ [ -s "$BASE/nodes.txt" ] && tr -d '\r' < "$BASE/nodes.txt" | grep -vE '^[[:space:]]*(#|$)'; } \
 		| grep -E '^[A-Za-z0-9.-]+$' | awk '{ sn = $0; sub(/^rr?[0-9]+---/, "", sn); if (!seen[sn]++) print }' | head -2 > "$RUN/blk.nodes"
 	ZWAS=0; pgrep nfqws2 >/dev/null 2>&1 && ZWAS=1
 	echo "state=starting" > "$STATUS"
-	trap - EXIT
+	trap - EXIT INT TERM HUP
 	setsid /bin/sh "$0" _blk "$BR" www.youtube.com $(cat "$RUN/blk.nodes") > "$RUN/run.log" 2>&1 < /dev/null &
 	sleep 1
 	NA=$((1 + $(wc -l < "$RUN/blk.nodes")))
@@ -1381,11 +1397,13 @@ case "$1" in
 	_blk) shift; do_blkrun "$@" ;;
 	_recover) recover q ;;
 	check) shift
-		case " $* " in *" --save "*) take_lock check || { busy_msg; exit 1; }; trap 'release_lock' EXIT ;; esac
+		case " $* " in *" --save "*) take_lock check || { busy_msg; exit 1; }; trap 'release_lock' EXIT; trap 'exit 1' INT TERM HUP ;; esac
 		do_check "$@" ;;
 	fix) shift; do_fix "$@" ;;
-	apply) shift; take_lock apply || { busy_msg; exit 1; }; trap 'release_lock' EXIT; do_apply "$@" ;;
-	undo) take_lock undo || { busy_msg; exit 1; }; trap 'release_lock' EXIT; do_undo ;;
+	apply) shift; take_lock apply || { busy_msg; exit 1; }; trap 'release_lock' EXIT
+		trap '[ -f "$RUN/apply.inserted" ] && echo "Прервано после вставки блока — автооткат не выполнен. Вернуть как было: ytbest undo"; exit 1' INT TERM HUP
+		do_apply "$@" ;;
+	undo) take_lock undo || { busy_msg; exit 1; }; trap 'release_lock' EXIT; trap 'exit 1' INT TERM HUP; do_undo ;;
 	blocktest) shift; do_blocktest "$@" ;;
 	watchdog) shift; do_watchdog "$@" ;;
 	_conf) shift; conf_awk "$@" ;;

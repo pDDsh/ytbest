@@ -77,7 +77,7 @@ cd ../ytsniff  && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldfl
 
 ```sh
 sh tests/mock/smoke.sh      # базовый сценарий
-sh tests/mock/edge13.sh     # 1.3: обрыв потока, замок, восстановление, apply.state, fix, blocktest (42 проверки)
+sh tests/mock/edge13.sh     # 1.3: обрыв потока, замок, восстановление, apply.state, fix, blocktest (44 проверки)
 ```
 
 ## Документы

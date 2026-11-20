@@ -158,5 +158,16 @@ run fix -s >/dev/null; wait_done
 [ ! -d "$YTB_BASE/partial" ] && [ ! -f "$YTB_BASE/partial_block.txt" ] && ok "partial: cleaned after successful fix" || bad "partial: cleanup"
 O=$(run report partial); echo "$O" | grep -q 'Оборванного подбора нет' && ok "partial: nothing to show after success" || bad "partial: empty" "$O"
 
+# 12. recover race: cron and a user command at the same moment start Zapret2 only once
+reset
+"$YTB_INIT" stop; touch "$YTB_RUN/zapret2.was"; rm -f "$YTB_T/init.log"
+run _recover & run _recover & run status >/dev/null & wait; sleep 0.5
+[ "$(grep -c '^start' "$YTB_T/init.log")" = 1 ] && pgrep -x nfqws2 >/dev/null && [ ! -d "$YTB_RUN/lock.d" ] && ok "recover: concurrent -> one start" || bad "recover race" "$(cat "$YTB_T/init.log")"
+# 13. TERM during check --save releases the lock (BusyBox ash skips EXIT trap without INT/TERM trap)
+reset
+busybox sh "$S" check -n 10 --save >/dev/null 2>&1 & CP=$!; sleep 3; kill -TERM $CP; wait $CP 2>/dev/null; sleep 0.5
+[ ! -d "$YTB_RUN/lock.d" ] && ok "check --save: TERM releases lock" || bad "check --save TERM" "$(ls "$YTB_RUN/lock.d" 2>&1)"
+pkill -f '[u]tlscurl' 2>/dev/null
+
 echo "---- $PASS passed, $FAIL failed"
 [ $FAIL = 0 ]
