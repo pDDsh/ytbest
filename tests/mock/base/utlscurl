@@ -1,7 +1,15 @@
 #!/bin/sh
-# mock: success chance MOCK_OK (percent), per host override MOCK_OK_<x>
+# mock: success chance MOCK_OK (percent), per host override; -w supports time_total size_download http_code time_appconnect
+# MOCK_CUT=percent — for www.youtube.com / i.ytimg.com: TLS ok, data stops at ~14 KB (TSPU stream cut)
+# MOCK_OLD=1 — behave like utlscurl 1.2 (only %{time_total} expanded)
 [ "$1" = --version ] && { echo mock; exit 0; }
-H=""; for a; do case "$a" in https://*) H=${a#https://}; H=${H%%/*};; esac; done
+H=""; W=""; P=""
+for a; do case "$P" in -w) W=$a;; esac; P=$a; case "$a" in https://*) H=${a#https://}; H=${H%%/*};; esac; done
 R=$(cat ${YTB_T}/okrate 2>/dev/null || echo ${MOCK_OK:-70}); case "$H" in www.youtube.com|i.ytimg.com) R=${MOCK_SITE:-95};; *soft*) R=100;; *ixh*) R=$(cat ${YTB_T}/hardrate 2>/dev/null || echo ${MOCK_HARD:-40});; esac
+SZ=0; case "$H" in www.youtube.com) SZ=812345;; i.ytimg.com) SZ=${MOCK_IMG:-154321};; esac
+out() { if [ "$MOCK_OLD" = 1 ]; then printf '%s' "$W" | sed "s/%{time_total}/$1/"; else
+  printf '%s' "$W" | sed "s/%{time_total}/$1/; s/%{size_download}/$2/; s/%{http_code}/$3/; s/%{time_appconnect}/$4/"; fi; }
 N=$(( $(od -An -N1 -tu1 /dev/urandom) * 100 / 256 ))
-if [ "$N" -lt "$R" ]; then printf '0.31'; exit 0; else echo "curl: (28) timeout" >&2; exit 28; fi
+C=$(( $(od -An -N1 -tu1 /dev/urandom) * 100 / 256 ))
+case "$H" in www.youtube.com|i.ytimg.com) if [ "$C" -lt "${MOCK_CUT:-0}" ]; then echo "curl: (28) Operation timed out" >&2; out 8.0 14000 200 0.12; exit 28; fi;; esac
+if [ "$N" -lt "$R" ]; then out 0.31 $SZ 200 0.12; exit 0; else echo "curl: (28) timeout" >&2; out 4.0 0 000 0.000000; exit 28; fi

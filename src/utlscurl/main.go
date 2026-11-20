@@ -2,8 +2,11 @@
 // с отпечатком браузера (uTLS, Chrome: X25519MLKEM768, hello ~1.8 КБ в 2 TCP-сегментах).
 //
 // Поддерживается только то, что blockcheck2 использует в HTTPS-тесте:
-//   -w "%{time_total}"  --connect-to DOM::IP[:PORT]  -A UA  --max-time SEC
-//   --tlsv1.3 / --tlsv1.2  --tls-max X  -o FILE  -S -s -Ss -I  URL(https://...)
+//
+//	-w "%{time_total} %{size_download} %{http_code} %{time_appconnect}"
+//	--connect-to DOM::IP[:PORT]  -A UA  --max-time SEC
+//	--tlsv1.3 / --tlsv1.2  --tls-max X  -o FILE  -S -s -Ss -I  URL(https://...)
+//
 // Всё остальное (нет --connect-to, не https, --version, DoH-запросы, проверки
 // возможностей curl) передаётся настоящему curl без изменений.
 // Коды выхода как у curl: 0 успех, 6 не резолвится, 7 нет соединения,
@@ -33,6 +36,36 @@ const realCurl = "/usr/bin/curl"
 
 // Сколько байт тела ответа читать (контроль, что данные идут после рукопожатия).
 const maxBody = 1 << 20
+
+// Счётчики для -w (как у curl). Заполняются по ходу, поэтому и при ошибке видно,
+// сколько данных пришло до обрыва (детектор обрыва потока в ytbest check, 1.3).
+var (
+	sizeDownload int64
+	httpCode     int
+	appConnect   time.Duration
+)
+
+type countWriter struct{}
+
+func (countWriter) Write(p []byte) (int, error) {
+	sizeDownload += int64(len(p))
+	return len(p), nil
+}
+
+func writeOut(o *opts, start time.Time) {
+	if o.writeOut == "" {
+		return
+	}
+	r := strings.NewReplacer(
+		"%{time_total}", fmt.Sprintf("%.6f", time.Since(start).Seconds()),
+		"%{size_download}", strconv.FormatInt(sizeDownload, 10),
+		"%{http_code}", fmt.Sprintf("%03d", httpCode),
+		"%{response_code}", fmt.Sprintf("%03d", httpCode),
+		"%{time_appconnect}", fmt.Sprintf("%.6f", appConnect.Seconds()),
+		`\n`, "\n",
+	)
+	fmt.Print(r.Replace(o.writeOut))
+}
 
 type opts struct {
 	writeOut  string
@@ -148,9 +181,7 @@ func fail(o *opts, code int, msg string, start time.Time) {
 	if o.showErr || !o.silent {
 		fmt.Fprintf(os.Stderr, "curl: (%d) %s\n", code, msg)
 	}
-	if o.writeOut != "" {
-		fmt.Print(strings.ReplaceAll(o.writeOut, "%{time_total}", fmt.Sprintf("%.6f", time.Since(start).Seconds())))
-	}
+	writeOut(o, start)
 	os.Exit(code)
 }
 
@@ -246,6 +277,7 @@ func main() {
 		}
 		fail(o, code, msg, start)
 	}
+	appConnect = time.Since(start)
 	st := uc.ConnectionState()
 	if len(st.PeerCertificates) == 0 {
 		fail(o, 60, "no server certificate", start)
@@ -290,13 +322,12 @@ func main() {
 			fail(o, code, msg, start)
 		}
 	}
-	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody)); err != nil {
+	httpCode = resp.StatusCode
+	if _, err := io.Copy(countWriter{}, io.LimitReader(resp.Body, maxBody)); err != nil {
 		code, msg := classify(err, deadline)
 		fail(o, code, msg, start)
 	}
 	resp.Body.Close()
-	if o.writeOut != "" {
-		fmt.Print(strings.ReplaceAll(o.writeOut, "%{time_total}", fmt.Sprintf("%.6f", time.Since(start).Seconds())))
-	}
+	writeOut(o, start)
 	os.Exit(0)
 }
