@@ -81,12 +81,15 @@ sniffer on br-lan,tailscale0).
   `state_get/state_put` (apply.state key=value, legacy quotes stripped, BK must be `$BASE/backup/zapret2.N`).
   `check_one` writes "ok n ms cut cutbytes big old"; `site_url`; `cut_hosts`; `block_test` (P0.1 acceptance
   line in report), `do_blocktest`/`do_blkrun` (`_blk`), status parsed without `source`.
+- Crash-safe results: `persist_init/persist_log/persist_cand/persist_done` copy each finished `$RUN/log.*`
+  (bc_run and do_run) + cand.txt + meta to `$BASE/partial/` with sync; previous kept as `partial.prev`;
+  `partial_report` re-runs `analyze` with RUN=$PART → `$BASE/partial_block.txt` (`ytbest report partial`).
 - utlscurl 1.3: `-w` supports `%{time_total} %{size_download} %{http_code} %{time_appconnect}` (also on errors).
 - Data on router: /root/ytbest/{candidates*.txt,nodes.txt,nodes.prev.txt,last_report.txt,
   last_block.txt,check.base,check.last,apply.state,apply.after,backup/}. Runtime: /tmp/ytbest.
 
 ## Testing
-`sh tests/mock/smoke.sh` and `sh tests/mock/edge13.sh` (38 PASS/FAIL cases for 1.3) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
+`sh tests/mock/smoke.sh` and `sh tests/mock/edge13.sh` (42 PASS/FAIL cases for 1.3) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
 Knobs in `tests/mock/env.sh`. For `fix` tests: `. tests/mock/env.sh; busybox sh $S fix -s` then poll
 `$S status`; `MOCK_HARSH=1|2|3` changes mock blockcheck2 pass rates (3 forces the extra pool).
 Mock utlscurl knobs: `MOCK_CUT` (% of site fetches cut at 14 KB), `MOCK_OLD=1` (1.2 utlscurl), `MOCK_IMG` (image size).

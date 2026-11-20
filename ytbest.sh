@@ -83,6 +83,7 @@ recover() {
 	restore_zapret
 	echo "$(date '+%d.%m.%Y %H:%M:%S') восстановление: Zapret2 запущен после аварийного обрыва подбора" >> "$BASE/recover.log" 2>/dev/null
 	case "$(head -1 "$STATUS" 2>/dev/null)" in state=running*|state=starting*|state=analyzing*) echo "state=stopped" > "$STATUS" ;; esac
+	[ "$1" = q ] || { [ -f "$PART/meta" ] && echo "Найденное до обрыва сохранено: ytbest report partial"; }
 	[ "$1" = q ] || echo "Zapret2: $(pgrep nfqws2 >/dev/null 2>&1 && echo работает || echo 'НЕ запустился — /etc/init.d/zapret2 start; logread | grep -i zapret')"
 }
 
@@ -113,6 +114,7 @@ ytbest $VER — подбор блока circular для YouTube (Zapret2)
                            новый блок (по умолчанию last_block.txt) против текущего из конфига
                            на www.youtube.com + 2 узлах; -c — только текущий. Итог: ytbest report blk
   ytbest watchdog on|off — сторож в cron: поднимет Zapret2, если подбор оборвался аварийно
+  ytbest report partial  — если подбор оборвался (зависание, перезагрузка): блок из уже проверенного
 Узлы — конкретные rrN---sn-....googlevideo.com (из IPvFoo / DevTools).
 EOF
 }
@@ -241,6 +243,44 @@ do_start() {
 	echo "Ход: $0 status    Итог: $0 report"
 }
 
+# ---------------------------------------------------------------- найденное переживает сбой (1.3)
+# Каждый законченный лог кандидатов сразу копируется во флеш ($BASE/partial, ~5–10 КБ на лог,
+# ~15 записей за подбор — износ флеша ничтожен). Если роутер завис/перезагрузился или процесс убит,
+# ytbest report partial соберёт предварительный блок из того, что успели проверить.
+PART=$BASE/partial
+persist_init() {
+	# $1 kind (start|fix) $2 повторы $3 режим, далее узлы
+	K=$1; R=$2; M=$3; shift 3
+	[ -d "$PART" ] && { rm -rf "$PART.prev"; mv "$PART" "$PART.prev"; }
+	mkdir -p "$PART" || return 0
+	cp "$RUN/cand.txt" "$PART/cand.txt"
+	{ echo "kind=$K"; echo "rep=$R"; echo "mode=$M"; echo "nodes=$*"; echo "started=$T0"; echo "when=$(date '+%d.%m.%Y %H:%M')"; } > "$PART/meta"
+	sync
+}
+persist_cand() { [ -d "$PART" ] && cp "$1" "$PART/cand.txt" && sync; }
+persist_log() { [ -d "$PART" ] && [ -s "$1" ] && cp "$1" "$PART/" && sync; }
+persist_done() { rm -rf "$PART" "$PART.prev" "$BASE/partial_block.txt"; }
+part_get() { sed -n "s/^$1=//p" "$2/meta" 2>/dev/null | head -1 | tr -cd 'A-Za-z0-9_. :+-'; }
+partial_report() {
+	# $1 каталог (partial или partial.prev)
+	PD=${1:-$PART}
+	[ -f "$PD/meta" ] || { echo "Оборванного подбора нет: найденное прошлых запусков — ytbest report."; return 1; }
+	if alive && [ "$PD" = "$PART" ]; then echo "Подбор ещё идёт (ytbest status). Промежуточный итог появится, если он оборвётся."; return 1; fi
+	K=$(part_get kind "$PD"); R=$(part_get rep "$PD"); M=$(part_get mode "$PD"); NS=$(part_get nodes "$PD"); ST=$(part_get started "$PD"); WH=$(part_get when "$PD")
+	case "$ST" in ''|*[!0-9]*) ST=$(date +%s) ;; esac
+	case "$M" in both|curl|browser) ;; *) M=browser ;; esac
+	NL=$(ls "$PD"/log.* 2>/dev/null | wc -l)
+	echo "=== ПРЕДВАРИТЕЛЬНЫЙ итог: ytbest $K от $WH оборвался (сбой, зависание или перезагрузка роутера) ==="
+	if [ "$NL" = 0 ]; then echo "Ни один узел не успел пройти кандидатов — сохранять нечего. Запустите подбор заново."; return 0; fi
+	echo "Успели проверить логов: $NL (узлы: $(ls "$PD"/log.* | sed 's#.*/log\.[a-z]*\.##; s/~.*//' | sort -u | tr '\n' ' '))"
+	echo "Блок собран только из проверенного; целиком НЕ проверялся. Сохранён в $BASE/partial_block.txt"
+	echo "Вставить: ytbest apply $BASE/partial_block.txt   (или лучше сначала: ytbest blocktest $BASE/partial_block.txt)"
+	echo
+	( RUN=$PD; rm -f "$PD/block.txt"; analyze "$R" "$M" 6 "$ST" $NS >/dev/null 2>&1; cat "$PD/report.txt" )
+	[ -s "$PD/block.txt" ] && cp "$PD/block.txt" "$BASE/partial_block.txt"
+	return 0
+}
+
 # ---------------------------------------------------------------- фоновая часть
 restore_zapret() {
 	# mv атомарен: если Zapret2 возвращают одновременно on_exit и stop — запустит только один
@@ -287,6 +327,7 @@ do_run() {
 		if [ "$M" = browser ]; then TOTAL=$((TOTAL + NC)); else TOTAL=$((TOTAL + NC * 2)); fi
 	done; done
 
+	persist_init start "$REP" "$MODE" $NODES
 	cd "$ZDIR" || exit 1
 	for M in $MODES; do
 		for N in $NODES; do
@@ -311,6 +352,7 @@ do_run() {
 			done
 			wait "$BPID" 2>/dev/null
 			BPID=""
+			persist_log "$LOG"
 		done
 	done
 
@@ -319,6 +361,7 @@ do_run() {
 	analyze "$REP" "$MODE" "$NR" "$T0" $NODES
 	cp "$RUN/report.txt" "$BASE/last_report.txt" 2>/dev/null
 	cp "$RUN/block.txt" "$BASE/last_block.txt" 2>/dev/null
+	persist_done
 	echo "state=done" > "$STATUS"
 	echo "$(date '+%H:%M:%S') готово" >> "$RUN/run.log"
 }
@@ -856,6 +899,7 @@ bc_run() {
 	done
 	wait "$BPID" 2>/dev/null
 	BPID=""
+	case "$4" in "$RUN"/log.*) persist_log "$4" ;; esac
 }
 
 # баллы кандидатов по трудным узлам: "сумма_успехов сумма_попыток номер", лучшие сверху
@@ -976,6 +1020,7 @@ do_fixrun() {
 	# 2) отсев (1.3): все кандидаты × SCR попыток на трудных; потом FIN финалистов × FREP попыток.
 	#    При n=3 на всех ±50 п.п. — лотерея; 2 на отсев + 8 на финалистов дешевле и точнее у лидеров.
 	PH=main
+	persist_init fix "$SCR+$FREP" browser $HARD
 	NH=$(echo $HARD | wc -w)
 	FT=$((NN * 2 + NH * (NC + FIN + 2))); FEST=$(( (NN * 30 + NH * (NC * SCR * 2 + FIN * FREP * 2 + 2 * 8 * 2 + 60)) / 60 + 1 ))
 	for N in $HARD; do bc_run "$RUN/cand.txt" "$SCR" "$N" "$RUN/log.browser.$N"; done
@@ -986,6 +1031,7 @@ do_fixrun() {
 		awk 'FILENAME == ARGV[1] { have[$0] = 1; next } !have[$0]' "$RUN/cand.txt" "$RUN/cand.extra.txt" > "$RUN/cand.x"
 		if [ -s "$RUN/cand.x" ]; then
 			FT=$((FT + NH * $(wc -l < "$RUN/cand.x")))
+			cat "$RUN/cand.txt" "$RUN/cand.x" > "$RUN/cand.all"; persist_cand "$RUN/cand.all"
 			for N in $HARD; do bc_run "$RUN/cand.x" "$SCR" "$N" "$RUN/log.browser.$N~e"; done
 			cat "$RUN/cand.x" >> "$RUN/cand.txt"
 			echo "$(date '+%H:%M:%S') лучшая < 50 % — добавлен расширенный набор ($(wc -l < "$RUN/cand.x"))" >> "$RUN/run.log"
@@ -1018,6 +1064,7 @@ do_fixrun() {
 	restore_zapret
 	cp "$RUN/report.txt" "$BASE/last_report.txt" 2>/dev/null
 	cp "$RUN/block.txt" "$BASE/last_block.txt" 2>/dev/null
+	persist_done
 	echo "state=done" > "$STATUS"
 	echo "$(date '+%H:%M:%S') готово" >> "$RUN/run.log"
 }
@@ -1146,7 +1193,11 @@ do_undo() {
 
 # ---------------------------------------------------------------- команды
 do_status() {
-	if [ ! -f "$STATUS" ]; then echo "ytbest ещё не запускался."; return; fi
+	if [ ! -f "$STATUS" ]; then
+		if [ -f "$PART/meta" ]; then echo "Прошлый подбор ($(part_get when "$PART")) оборвался (похоже, роутер перезагружался) — проверенное сохранено: ytbest report partial"
+		else echo "ytbest ещё не запускался (после включения роутера)."; fi
+		return
+	fi
 	# key=value без source (1.3)
 	state=""; cnt=0; total=0; mode=""; node=""; est_min=""; started=0; kind=""
 	for kv in $(head -1 "$STATUS" | tr -cd 'A-Za-z0-9_=. ~+-'); do
@@ -1170,6 +1221,7 @@ do_status() {
 		*) echo "Состояние: $state" ;;
 	esac
 	tail -3 "$RUN/run.log" 2>/dev/null
+	if [ -f "$PART/meta" ] && ! alive; then echo "Прошлый подбор ($(part_get when "$PART")) оборвался — проверенное сохранено: ytbest report partial"; fi
 }
 
 do_selftest() {
@@ -1347,7 +1399,8 @@ case "$1" in
 		do_nodes "$SEC" || exit 1
 		echo
 		do_start "$@" ;;
-	report) case "$2" in blk|blocktest) cat "$BASE/last_blocktest.txt" 2>/dev/null || echo "Проверки блока целиком ещё не было (ytbest blocktest)." ;;
+	report) case "$2" in partial) partial_report "$PART" ;; partial.prev) partial_report "$PART.prev" ;;
+		blk|blocktest) cat "$BASE/last_blocktest.txt" 2>/dev/null || echo "Проверки блока целиком ещё не было (ytbest blocktest)." ;;
 		*) cat "$BASE/last_report.txt" 2>/dev/null || echo "Отчёта ещё нет." ;; esac ;;
 	block) cat "$BASE/last_block.txt" 2>/dev/null || echo "Блока ещё нет." ;;
 	*) usage ;;

@@ -6,7 +6,7 @@ ok() { PASS=$((PASS + 1)); echo "PASS $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "FAIL $1"; [ -n "$2" ] && echo "$2" | sed 's/^/     /' | head -15; }
 reset() {
 	pkill -f '[y]tbest.sh _' 2>/dev/null; sleep 0.3
-	cp "$YTB_T/zapret2.orig" "$YTB_T/zapret2"; rm -rf "$YTB_T/run"/* "$YTB_T/run"/.[!.]* "$YTB_BASE"/backup "$YTB_BASE"/apply.* "$YTB_BASE"/check.* "$YTB_BASE"/recover.log "$YTB_BASE"/last_*
+	cp "$YTB_T/zapret2.orig" "$YTB_T/zapret2"; rm -rf "$YTB_T/run"/* "$YTB_T/run"/.[!.]* "$YTB_BASE"/backup "$YTB_BASE"/apply.* "$YTB_BASE"/check.* "$YTB_BASE"/recover.log "$YTB_BASE"/last_* "$YTB_BASE"/partial*
 	rm -f "$YTB_T/hardrate" "$YTB_T/okrate" "$YTB_T/failstart" "$YTB_T/init.log"
 	printf 'rr1---sn-soft1.googlevideo.com\nrr1---sn-ixh7yn7e.googlevideo.com\n' > "$YTB_BASE/nodes.txt"
 	cp candidates.txt candidates.extra.txt "$YTB_BASE/"
@@ -141,6 +141,22 @@ reset
 touch "$YTB_T/failstart"; O=$(run apply -y -n "$YTB_T/block.txt"); rm -f "$YTB_T/failstart"
 echo "$O" | grep -q 'возвращаю как было' && cmp -s "$YTB_T/zapret2" "$YTB_T/zapret2.orig" && [ ! -d "$YTB_RUN/lock.d" ] && ok "apply: rollback on failed start" || bad "apply rollback" "$O"
 "$YTB_INIT" start
+
+# 11. strategies found before a crash/reboot survive on flash
+reset
+run fix -s >/dev/null
+i=0; while [ $i -lt 120 ]; do [ "$(ls "$YTB_BASE"/partial/log.* 2>/dev/null | wc -l)" -ge 1 ] && break; sleep 1; i=$((i + 1)); done
+P=$(cat "$YTB_RUN/lock.d/pid"); kill -9 "$P"; pkill -f '[b]lockcheck2.sh'; sleep 1
+rm -rf "$YTB_RUN"/*      # «перезагрузка»: /tmp пуст
+"$YTB_INIT" start; sleep 0.5
+O=$(run status); echo "$O" | grep -q 'ytbest report partial' && ok "partial: status hints after reboot" || bad "partial: status hint" "$O"
+O=$(run report partial)
+echo "$O" | grep -q 'ПРЕДВАРИТЕЛЬНЫЙ итог' && echo "$O" | grep -q 'Готовый блок' && [ -s "$YTB_BASE/partial_block.txt" ] && busybox sh -c 'f=$(sed -n "/^valid_block() {/,/^}/p" "$1"); eval "$f"; valid_block "$2"' x "$S" "$YTB_BASE/partial_block.txt" >/dev/null \
+	&& ok "partial: block rebuilt from flash after reboot" || bad "partial: report" "$O"
+# a successful run removes the partial data
+run fix -s >/dev/null; wait_done
+[ ! -d "$YTB_BASE/partial" ] && [ ! -f "$YTB_BASE/partial_block.txt" ] && ok "partial: cleaned after successful fix" || bad "partial: cleanup"
+O=$(run report partial); echo "$O" | grep -q 'Оборванного подбора нет' && ok "partial: nothing to show after success" || bad "partial: empty" "$O"
 
 echo "---- $PASS passed, $FAIL failed"
 [ $FAIL = 0 ]
