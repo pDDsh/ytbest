@@ -64,7 +64,7 @@ sniffer on br-lan,tailscale0).
 - Not working on this ISP: wssize/syndata/oob in hostlist profiles; TTL/autottl, tcp_ts, badsum fooling.
   iPhone needs the multidisorder family. Clone-fake / `send` lines gave 0 (real TSPU response).
 
-## Code map (`ytbest.sh`, ~1000 lines)
+## Code map (`ytbest.sh`, ~1300 lines)
 - Vars overridable for tests: YTB_BASE, YTB_RUN, YTB_ZDIR, YTB_INIT, YTB_CONF, YTB_HOSTLIST, YTB_NSLOOKUP.
 - `do_nodes` (sniff → nodes.rank/nodes.txt), `busy_other`, `norm_candidates`, `do_start`/`do_run`
   (full search, curl+browser), `count_log` (exact header match of blockcheck2 log), `analyze`
@@ -73,13 +73,24 @@ sniffer on br-lan,tailscale0).
   `resolve4`, `check_one`, `cmp_hosts` (per-address comparison; bad/weak/ok/nooverlap),
   `do_check`, `do_fix` (sniff + lock) → `do_fixrun` (pre-probe, main, extra, recheck, analyze,
   blocktest), `do_apply`, `do_undo`, `restore_zapret` (atomic via mv of FLAG), `on_exit`, `do_stop`.
+- 1.3: lock = dir `$RUN/lock.d/{pid,what}` (`take_lock`/`handover_lock`/`release_lock`; holder must be alive and its
+  cmdline contain "ytbest", else stale). No flock: nfqws2 started by `$ZINIT` would inherit the fd. `recover`
+  (FLAG without live owner → kill own blockcheck2 by `/proc/PID/fd/1` under `$RUN`, start Zapret2, log
+  `recover.log`) runs before every command; `_recover` for cron (`watchdog on|off`, `YTB_CRONTAB`).
+  `write_conf` (tmp `.<conf>.ytbest-tmp` in /etc/config, sync, cmp, mv; `uci_ok` = `uci -c export`).
+  `state_get/state_put` (apply.state key=value, legacy quotes stripped, BK must be `$BASE/backup/zapret2.N`).
+  `check_one` writes "ok n ms cut cutbytes big old"; `site_url`; `cut_hosts`; `block_test` (P0.1 acceptance
+  line in report), `do_blocktest`/`do_blkrun` (`_blk`), status parsed without `source`.
+- utlscurl 1.3: `-w` supports `%{time_total} %{size_download} %{http_code} %{time_appconnect}` (also on errors).
 - Data on router: /root/ytbest/{candidates*.txt,nodes.txt,nodes.prev.txt,last_report.txt,
   last_block.txt,check.base,check.last,apply.state,apply.after,backup/}. Runtime: /tmp/ytbest.
 
 ## Testing
-`sh tests/mock/smoke.sh` — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
+`sh tests/mock/smoke.sh` and `sh tests/mock/edge13.sh` (38 PASS/FAIL cases for 1.3) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
 Knobs in `tests/mock/env.sh`. For `fix` tests: `. tests/mock/env.sh; busybox sh $S fix -s` then poll
 `$S status`; `MOCK_HARSH=1|2|3` changes mock blockcheck2 pass rates (3 forces the extra pool).
+Mock utlscurl knobs: `MOCK_CUT` (% of site fetches cut at 14 KB), `MOCK_OLD=1` (1.2 utlscurl), `MOCK_IMG` (image size).
+No real `uci` in the mock — `uci_ok` there only checks non-empty; the `uci -c export` path is verified on the router only.
 Note: `busy_other` sees any process whose cmdline contains `blockcheck2.sh` — do not run fix from a shell
 command line that contains that string. Regression: analyze output must equal 1.1.2 except wording.
 
@@ -89,6 +100,9 @@ command line that contains that string. Regression: analyze output must equal 1.
   from two Gemini reviews (uci parsing, nslookup PTR, apply measurement errors, stray nfqws2/ytsniff on
   stop, lock during sniff, thresholds weak≥30, blocktest 0.20, apply n=12, quotes filter, -t validation).
 - Gemini's last review: no critical issues left.
+- 1.3 (2026-11-21, branch `ytbest-1.3`): all P0 from the council + reduced search in fix (SCR=2, FIN=3, FREP=8).
+  Mock-tested only. NOT yet verified on the router: P0.1 (run `ytbest blocktest -c`), real `uci -c export`,
+  site/image fetch sizes on real YouTube (image URL `i.ytimg.com/vi/obSH5F2DYvk/maxresdefault.jpg`, override `YTB_IMG_URL`).
 
 ## Model council 2026-11-21 (transcript: docs/council-2026-11-21-transcript.md)
 9 of 13 answered (Gemini/Kimi/Qwen/MiniMax failed with gateway errors). Consensus:
@@ -116,7 +130,7 @@ command line that contains that string. Regression: analyze output must equal 1.
   built with -s -w (utlscurl ~6.4 MB, ytsniff ~1.8 MB).
 
 ## Next steps (owner's plan)
-1. Implement 1.3 (P0 above + reduced search), test on mock, owner installs and runs on router.
+1. ~~Implement 1.3~~ done (mock). Owner installs (`docs/update-1.3.md`) and runs selftest, check, `blocktest -c` on router.
 2. Give 1.3 to Gemini for review (owner pastes; read its answer from the owner's Chrome tab if asked).
 3. Iterate, then build .ipk + LuCI (consider GitHub Actions to build aarch64 binaries and ipk).
 4. Owner wants changes he can install himself: deliver update tarballs + exact router commands.
