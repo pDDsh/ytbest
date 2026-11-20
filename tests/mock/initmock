@@ -1,0 +1,5 @@
+#!/bin/sh
+L=${YTB_T}/init.log
+st() { (sh -c "${YTB_T}/sbin/nfqws2 100000; :" >/dev/null 2>&1 </dev/null &) ; }
+sp() { pkill -x nfqws2 2>/dev/null; }
+case "$1" in stop) sp; echo stop >> $L;; start) [ -f ${YTB_T}/failstart ] || st; echo start >> $L;; restart) [ -f ${YTB_T}/nexthard ] && mv ${YTB_T}/nexthard ${YTB_T}/hardrate; [ -f ${YTB_T}/nextrate ] && mv ${YTB_T}/nextrate ${YTB_T}/okrate; sp; sleep 1; [ -f ${YTB_T}/failstart ] || st; echo restart >> $L;; esac

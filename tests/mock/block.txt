@@ -1,0 +1,7 @@
+--out-range=-s34228
+--in-range=-s5556
+--lua-desync=circular:fails=2:time=60:retrans=3:nld=2:reset
+--in-range=x
+--payload=tls_client_hello
+--lua-desync=multidisorder:pos=midsld:strategy=1
+--lua-desync=fakedsplit:pos=midsld:tcp_md5:strategy=2

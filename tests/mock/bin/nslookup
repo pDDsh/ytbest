@@ -1,0 +1,9 @@
+#!/bin/sh
+case "$1" in
+ *gone*) echo "Server: 127.0.0.1"; echo "Address: 127.0.0.1:53"; echo; echo "** server can't find $1: NXDOMAIN"; exit 1;;
+ *proxied*) A=198.18.0.5;;
+ www.youtube.com) A=142.250.74.14;;
+ i.ytimg.com) A=142.250.74.150;;
+ *) A=74.125.111.$(( $(echo "$1" | wc -c) % 200 ));;
+esac
+printf 'Server:\t\t127.0.0.1\nAddress:\t127.0.0.1:53\n\nNon-authoritative answer:\nName:\t%s\nAddress: %s\n\n' "$1" "$A"

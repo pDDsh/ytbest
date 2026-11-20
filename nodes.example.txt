@@ -1,0 +1,5 @@
+# Узлы googlevideo для ytbest — по одному в строке (из IPvFoo или DevTools → Network → videoplayback).
+# Берите те, на которых видео реально тормозит. Узлы временные: если узел не резолвится, замените.
+rr1---sn-aj5go5-53.googlevideo.com
+rr2---sn-aj5goc-5x.googlevideo.com
+rr5---sn-aj5goc-5j.googlevideo.com

@@ -1,0 +1,62 @@
+
+config main 'config'
+	option enabled '1'
+	option qnum '300'
+	option desync_mark '0x40000000'
+	option postnat '1'
+	option flowoffload 'donttouch'
+	option ports_tcp '80,443, 2053, 2083'
+
+config list 'list_hosts_youtube'
+	option file '/opt/zapret2/ipset/zapret_hosts_youtube.txt'
+
+config list 'list_hosts_DiscordTest'
+	option file '/opt/zapret2/ipset/discord.txt'
+
+config blob 'fake_default_tls'
+	option file '/opt/zapret2/files/fake/tls_clienthello_www_google_com.bin'
+
+config strategy 'Discord_copy_copy'
+	option port '443'
+	list filter_l7 'tls'
+	list hostlist 'list_hosts_DiscordTest'
+	option script '--payload=tls_client_hello
+--lua-desync=multidisorder:pos=midsld'
+	list protocol 'tcp'
+	option enabled '1'
+
+config strategy 'YoutubeNEWCLAUDE_copy'
+	option port '443'
+	list filter_l3 'ipv4'
+	list filter_l7 'tls'
+	list hostlist 'list_hosts_youtube'
+	option script '--out-range=-s34228
+--lua-desync=circular:fails=2:time=60:retrans=3:nld=2:reset
+--payload=tls_client_hello
+--lua-desync=multidisorder:pos=midsld:strategy=1'
+	list protocol 'tcp'
+	option enabled '0'
+
+config strategy 'YoutubeNEWCLAUDE_copy_copy'
+	option port '443'
+	list filter_l3 'ipv4'
+	list filter_l7 'tls'
+	list hostlist 'list_hosts_youtube'
+	option script '--out-range=-s34228
+--in-range=-s5556
+--lua-desync=circular:fails=2:time=60:retrans=3:nld=2:reset
+--in-range=x
+--payload=tls_client_hello
+--lua-desync=fakedsplit:pos=midsld:tcp_seq=1000000:strategy=1
+--lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:strategy=2
+--lua-desync=multidisorder:pos=2,midsld:seqovl=1:strategy=3
+--lua-desync=fakeddisorder:pos=midsld:tcp_md5:strategy=4
+--lua-desync=fakeddisorder:pos=midsld:tcp_seq=-10000:strategy=5
+--lua-desync=fakedsplit:pos=midsld:tcp_md5:strategy=6'
+	list protocol 'tcp'
+	option enabled '1'
+
+config strategy 'finder'
+	option port '443'
+	option script '--payload=all'
+	option enabled '0'

@@ -1,0 +1,15 @@
+dist/
+tests/mock/run/
+tests/mock/bb/
+tests/mock/sbin/
+tests/mock/zapret2
+tests/mock/init.log
+tests/mock/hardrate
+tests/mock/okrate
+tests/mock/next*
+tests/mock/base/backup/
+tests/mock/base/check.*
+tests/mock/base/apply.*
+tests/mock/base/nodes*.txt
+tests/mock/base/candidates*.txt
+tests/mock/base/last_*.txt

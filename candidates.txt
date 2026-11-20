@@ -1,0 +1,20 @@
+# Кандидаты для ytbest: одна стратегия на строку (как в валидаторе TSPU test).
+# Порядок не важен — ytbest сам расставит ступени. # — комментарий.
+# Лучшие по поиску TSPU test 2.5 (20.11, трудные узлы googlevideo)
+--payload=tls_client_hello --lua-desync=multidisorder:pos=midsld
+--payload=tls_client_hello --lua-desync=fakeddisorder:pos=midsld:tcp_md5
+--payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
+--payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld
+--payload=tls_client_hello --lua-desync=fakedsplit:pos=midsld:tcp_md5
+--payload=tls_client_hello --lua-desync=multidisorder:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=2 --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
+--payload=tls_client_hello --lua-desync=multisplit:pos=1,midsld:seqovl=1
+# Ступени блока 14.11, которые проходили на трудных узлах
+--payload=tls_client_hello --lua-desync=tcpseg:pos=0,1 --lua-desync=multidisorder:pos=midsld
+--payload=tls_client_hello --lua-desync=multidisorder:pos=midsld:seqovl=2:seqovl_pattern=0x16030300:ip_id=rnd
+--payload=tls_client_hello --lua-desync=multidisorder:pos=2,midsld:seqovl=1
+# Варианты тех же механик (не проверялись)
+--payload=tls_client_hello --lua-desync=fakeddisorder:pos=midsld:tcp_seq=-10000
+--payload=tls_client_hello --lua-desync=fakedsplit:pos=midsld:tcp_seq=1000000
+--payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld,1220
+--payload=tls_client_hello --lua-desync=multidisorder:pos=sniext+1,midsld
+--payload=tls_client_hello --lua-desync=tcpseg:pos=0,1 --lua-desync=fakeddisorder:pos=midsld:tcp_md5

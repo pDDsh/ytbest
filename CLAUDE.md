@@ -1,0 +1,122 @@
+# CLAUDE.md — ytbest (AI instructions, English; answers to the owner in Russian)
+
+## Owner protocol (short)
+- Answers and human-readable docs: **Russian**. AI instructions (this file, prompts): English.
+- Owner's long-term memory lives in Google Drive folder «Claude — память», project file
+  `ZB and Zapret2 — память.md` (router, ZeroBlock, Zapret2, history). Read it via the Google Drive
+  connector when you need context beyond this repo; edit only by: read current file → create
+  "1 <name>" in the same folder → trash old → rename. Never duplicate. Folder `_secrets` is owner-only:
+  read only with the owner's explicit permission in the current message; never print secret values.
+- Before claiming something works: test it (mock below or on the router). If impossible, say
+  «Проверить нельзя: <причина>. Нужно: <что>.»
+- Model councils: procedure in Drive `Claude — память/Правила памяти/files/совет моделей.md` + `council.py`.
+  Ask which models first; ask about Coarena; offer Fable 5.2.
+
+## What this is
+`ytbest.sh` — BusyBox ash/awk script for the owner's router that finds and maintains a Zapret2
+`circular` strategy block for YouTube. Helpers in Go: `utlscurl` (curl shim with uTLS Chrome
+fingerprint; used as `CURL=` for blockcheck2 and directly by `check`) and `ytsniff` (AF_PACKET SNI
+sniffer on br-lan,tailscale0).
+
+## Router facts (verified)
+- RouteRich (Routerich AX3000 v1), OpenWrt 24.10.8, aarch64, 2 cores, ~490 MB RAM, ~23 MB free flash.
+  ZeroBlock 0.8.5, Zapret2 1.0.7-r2 (nfqws2, lua). ISP SkyNet SPb (TSPU). LAN 192.168.1.1. Owner's PC
+  browser: Edge; also iPhone (own TLS stack).
+- Installed: `/root/ytbest` (ytbest 1.2.3/1.2.4 — owner was installing 1.2.4 on 2026-11-21), symlink
+  `/usr/bin/ytbest`; `utlscurl`, `ytsniff` aarch64 binaries there. Also TSPU test (LuCI) and bcw
+  (routerich-bcw-manager, blockcheckw 0.8.5) installed.
+- `/etc/config/zapret2`: YouTube hostlist list name `list_hosts_youtube`. Strategy sections with it:
+  `Test_Claude_copy`, `TestTspuYoutube`, `YoutubeNEWCLAUDE`, `YoutubeNEWCLAUDE_copy`,
+  `YoutubeNEWCLAUDE_copy_copy` (**enabled — current main YouTube block, built by ytbest 2026-11-20**).
+  Section options: port 443, filter_l3 ipv4, filter_l7 tls, hostlist list_hosts_youtube, protocol tcp,
+  multi-line `option script '...'`. Discord: `Discord_copy_copy` (hostlist list_hosts_DiscordTest) — do not touch.
+- Current main block (home: 4K60 buffer 8–11 s, ~0.6 % dropped frames, iPhone OK):
+  ```
+  --out-range=-s34228
+  --in-range=-s5556
+  --lua-desync=circular:fails=2:time=60:retrans=3:nld=2:reset
+  --in-range=x
+  --payload=tls_client_hello
+  --lua-desync=fakedsplit:pos=midsld:tcp_seq=1000000:strategy=1
+  --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:strategy=2
+  --lua-desync=multidisorder:pos=2,midsld:seqovl=1:strategy=3
+  --lua-desync=fakeddisorder:pos=midsld:tcp_md5:strategy=4
+  --lua-desync=fakeddisorder:pos=midsld:tcp_seq=-10000:strategy=5
+  --lua-desync=fakedsplit:pos=midsld:tcp_md5:strategy=6
+  ```
+- `check` baseline 2026-11-21 00:15 (`check -n 20 --save`): www.youtube.com and i.ytimg.com 100 %;
+  nodes rr1---sn-u14g55-jj, rr2---sn-i5h7lner, rr5---sn-i5heen7s 100 % (soft); hard node
+  rr1---sn-ixh7yn7e 50 % (10-attempt runs gave 40 % and 20 % — noise).
+- Router's own traffic goes through Zapret2 (check results confirm). DNS for proxied domains via
+  ZeroBlock is fake-IP 198.18.x — check skips those.
+- blockcheck2 1.0.7 loads zapret-lib.lua + zapret-antidpi.lua only; circular is in
+  `/opt/zapret2/lua/zapret-auto.lua` (present). blockcheck2 test nfqws2 cmdline contains `exit_guard`.
+- Tailscale path from owner's work PC ≈10 Mbit/s — 4K tests only at home.
+
+## Domain knowledge
+- googlevideo nodes `rrN---sn-XXXX.googlevideo.com`: node identity = `sn-…`. Many are "soft" (any
+  strategy passes); a few are "hard" (best lines 40–80 %). ISP cache nodes (non-Google IPs: 78.37.x,
+  87.245.x, 178.66.x) are open — never test them.
+- TSPU is not adaptive; each failed connection costs ~5–6 s in the browser; circular rotates after 2
+  fails in 60 s, nld=2 → shared state for all *.googlevideo.com.
+- Browser (uTLS Chrome, ~1.8 KB hello in 2 segments) ranks candidates differently from curl
+  (mbedTLS, 1 packet): e.g. multidisorder:pos=midsld curl 12/15 vs browser 6/15.
+- Not working on this ISP: wssize/syndata/oob in hostlist profiles; TTL/autottl, tcp_ts, badsum fooling.
+  iPhone needs the multidisorder family. Clone-fake / `send` lines gave 0 (real TSPU response).
+
+## Code map (`ytbest.sh`, ~1000 lines)
+- Vars overridable for tests: YTB_BASE, YTB_RUN, YTB_ZDIR, YTB_INIT, YTB_CONF, YTB_HOSTLIST, YTB_NSLOOKUP.
+- `do_nodes` (sniff → nodes.rank/nodes.txt), `busy_other`, `norm_candidates`, `do_start`/`do_run`
+  (full search, curl+browser), `count_log` (exact header match of blockcheck2 log), `analyze`
+  (classify nodes, score, greedy coverage ladder, block), `conf_awk` (2-pass uci parser/writer:
+  list/script/write; handles quotes, missing enabled, anonymous sections), `valid_block`,
+  `resolve4`, `check_one`, `cmp_hosts` (per-address comparison; bad/weak/ok/nooverlap),
+  `do_check`, `do_fix` (sniff + lock) → `do_fixrun` (pre-probe, main, extra, recheck, analyze,
+  blocktest), `do_apply`, `do_undo`, `restore_zapret` (atomic via mv of FLAG), `on_exit`, `do_stop`.
+- Data on router: /root/ytbest/{candidates*.txt,nodes.txt,nodes.prev.txt,last_report.txt,
+  last_block.txt,check.base,check.last,apply.state,apply.after,backup/}. Runtime: /tmp/ytbest.
+
+## Testing
+`sh tests/mock/smoke.sh` — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
+Knobs in `tests/mock/env.sh`. For `fix` tests: `. tests/mock/env.sh; busybox sh $S fix -s` then poll
+`$S status`; `MOCK_HARSH=1|2|3` changes mock blockcheck2 pass rates (3 forces the extra pool).
+Note: `busy_other` sees any process whose cmdline contains `blockcheck2.sh` — do not run fix from a shell
+command line that contains that string. Regression: analyze output must equal 1.1.2 except wording.
+
+## History
+- 1.0–1.1.2 (2026-11-20): search tool, utlscurl, ytsniff, nodes/auto. Block adopted as main.
+- 1.2 (2026-11-21): check / fix / apply / undo. 1.2.1–1.2.2: per-address baseline. 1.2.3–1.2.4: fixes
+  from two Gemini reviews (uci parsing, nslookup PTR, apply measurement errors, stray nfqws2/ytsniff on
+  stop, lock during sniff, thresholds weak≥30, blocktest 0.20, apply n=12, quotes filter, -t validation).
+- Gemini's last review: no critical issues left.
+
+## Model council 2026-11-21 (transcript: docs/council-2026-11-21-transcript.md)
+9 of 13 answered (Gemini/Kimi/Qwen/MiniMax failed with gateway errors). Consensus:
+- Do NOT claim "better than analogs". Honest claim: more accurate YouTube ranking for Chrome-like TLS
+  and observed hard nodes on this TSPU; no head-to-head comparison done.
+- **P0 before ipk (planned as 1.3):**
+  1. Verify on router that blockcheck2 accepts a whole circular block in one line with
+     `--lua-init=@/opt/zapret2/lua/zapret-auto.lua` (check `^- curl_test_https_tls13` lines in /tmp/ytbest/blk/log.*).
+  2. Stream-cut detector: for www.youtube.com / i.ytimg.com success = body bytes ≥ threshold (e.g. 64–256 KB),
+     report cut at ~16 KB. utlscurl already reads ≤1 MB — needs `-w %{size_download}` support or a byte
+     count output. googlevideo: report honestly "stream not checked" (no signed URL).
+  3. Zapret2 recovery after kill -9/OOM: on any ytbest command, if `$RUN/zapret2.was` exists and no ytbest
+     process is alive → start Zapret2 (+ optional procd/cron watchdog). Boot already starts Zapret2.
+  4. Atomic config write: write tmp in /etc/config, `sync`, `mv`; validate whole config with `uci -c`.
+  5. One lock for fix/apply/undo (flock if available, else pid file).
+  6. cmp_hosts: match exact host, fall back to `sn-…` group; empty/incomplete measurement must not yield "ok".
+  7. apply.state as key=value parsed without `.` (no sourcing).
+- Recommended: screening 2 attempts for all candidates, then 8–12 for 3–4 finalists (~30 % fewer probes,
+  less noise); skip extra pool unless leader < 50 %.
+- Rejected for v1: parallel blockcheckw (OOM/nft risk), shadow mode on router, Discord, cron auto-fix, ASN catalog.
+  Later idea (MiMo): run fix from the PC with utlscurl without stopping Zapret2 (different nft path — verify).
+- ipk/LuCI design: backend package + luci-app (JS view, not CBI); rpcd/ubus methods with narrow ACL;
+  background jobs via procd; config `/etc/config/ytbest`; persistent data `/etc/ytbest/` listed in
+  conffiles (migrate from /root/ytbest); temp in /tmp; logs rotated; backups ≤10. Go binaries already
+  built with -s -w (utlscurl ~6.4 MB, ytsniff ~1.8 MB).
+
+## Next steps (owner's plan)
+1. Implement 1.3 (P0 above + reduced search), test on mock, owner installs and runs on router.
+2. Give 1.3 to Gemini for review (owner pastes; read its answer from the owner's Chrome tab if asked).
+3. Iterate, then build .ipk + LuCI (consider GitHub Actions to build aarch64 binaries and ipk).
+4. Owner wants changes he can install himself: deliver update tarballs + exact router commands.

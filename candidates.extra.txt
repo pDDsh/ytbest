@@ -1,0 +1,13 @@
+# Расширенный набор для ytbest fix: берётся, только если у лучшего основного кандидата
+# меньше 50 % успешных попыток (значит, ТСПУ поменял правила). Строки не проверялись —
+# неработающие (или неподдерживаемые вашей версией) получат 0 и в блок не попадут.
+--payload=tls_client_hello --lua-desync=fakedsplit:pos=midsld:tcp_seq=-10000
+--payload=tls_client_hello --lua-desync=fakeddisorder:pos=midsld:tcp_seq=1000000
+--payload=tls_client_hello --lua-desync=fakedsplit:pos=1,midsld:tcp_md5
+--payload=tls_client_hello --lua-desync=fakedsplit:pos=host+1:tcp_md5
+--payload=tls_client_hello --lua-desync=fakeddisorder:pos=sniext+1:tcp_md5
+--payload=tls_client_hello --lua-desync=multidisorder:pos=1,host+1,midsld:seqovl=1
+--payload=tls_client_hello --lua-desync=multidisorder:pos=2,sniext+1,midsld
+--payload=tls_client_hello --lua-desync=multidisorder:pos=midsld:seqovl=1
+--payload=tls_client_hello --lua-desync=tcpseg:pos=0,1 --lua-desync=fakedsplit:pos=midsld:tcp_seq=1000000
+--payload=tls_client_hello --lua-desync=multidisorder:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=2 --lua-desync=fakedsplit:pos=midsld:tcp_md5

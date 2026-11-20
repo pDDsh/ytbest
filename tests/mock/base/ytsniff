@@ -1,0 +1,4 @@
+#!/bin/sh
+sleep 1
+printf '40\trr1---sn-hard1.googlevideo.com\t74.125.111.5\n30\trr2---sn-hard1.googlevideo.com\t74.125.111.5\n25\trr3---sn-isp1.googlevideo.com\t78.37.1.2\n12\trr9---sn-hard9.googlevideo.com\t173.194.1.9\n5\tredirector.googlevideo.com\t142.250.1.1\n'
+echo "ytsniff: mock" >&2

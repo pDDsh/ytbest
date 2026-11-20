@@ -1,0 +1,17 @@
+config main 'config'
+	option enabled '1'
+
+config strategy
+	option port 443
+	list hostlist "list_hosts_youtube"
+	option script "--payload=tls_client_hello
+--lua-desync=multidisorder:pos=midsld"
+
+config strategy 'yt2'
+	list hostlist list_hosts_youtube
+	option enabled 1
+	option script '--payload=tls_client_hello --lua-desync=fake'
+
+config strategy 'other'
+	list hostlist 'list_hosts_DiscordTest'
+	option enabled '1'

@@ -1,0 +1,7 @@
+#!/bin/sh
+# mock: success chance MOCK_OK (percent), per host override MOCK_OK_<x>
+[ "$1" = --version ] && { echo mock; exit 0; }
+H=""; for a; do case "$a" in https://*) H=${a#https://}; H=${H%%/*};; esac; done
+R=$(cat ${YTB_T}/okrate 2>/dev/null || echo ${MOCK_OK:-70}); case "$H" in www.youtube.com|i.ytimg.com) R=${MOCK_SITE:-95};; *soft*) R=100;; *ixh*) R=$(cat ${YTB_T}/hardrate 2>/dev/null || echo ${MOCK_HARD:-40});; esac
+N=$(( $(od -An -N1 -tu1 /dev/urandom) * 100 / 256 ))
+if [ "$N" -lt "$R" ]; then printf '0.31'; exit 0; else echo "curl: (28) timeout" >&2; exit 28; fi
