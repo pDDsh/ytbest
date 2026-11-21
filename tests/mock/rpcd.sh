@@ -21,7 +21,7 @@ printf 'rr1---sn-soft1.googlevideo.com\nrr1---sn-ixh7yn7e.googlevideo.com\n' > "
 pgrep -x nfqws2 >/dev/null || "$YTB_INIT" start; sleep 0.5
 
 busybox sh "$PL" list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if "check_start" in d and "status" in d else 1)' && ok "list: valid JSON" || bad "list"
-O=$(call status); [ "$(printf "%s\n" "$O" | J version)" = 1.4.0 ] && ok "status: passthrough JSON" || bad "status" "$O"
+O=$(call status); [ "$(printf "%s\n" "$O" | J version)" = 1.4.1 ] && ok "status: passthrough JSON" || bad "status" "$O"
 O=$(call check_start '{"attempts":7,"save":0}'); [ "$(printf "%s\n" "$O" | J ok)" = False ] && ok "check_start: attempts validated" || bad "check attempts" "$O"
 O=$(call check_start '{"attempts":10,"save":"1;id"}'); [ "$(printf "%s\n" "$O" | J ok)" = False ] && ok "check_start: save validated" || bad "check save" "$O"
 O=$(call check_start '{"attempts":10,"save":1}'); [ "$(printf "%s\n" "$O" | J ok)" = True ] && ok "check_start: started" || bad "check start" "$O"

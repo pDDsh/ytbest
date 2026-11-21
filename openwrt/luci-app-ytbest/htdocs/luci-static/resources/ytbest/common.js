@@ -39,6 +39,7 @@ var CSS = [
 	'.ytb-grey{background:#f0f1f3;border:1px solid #cfd3d8;color:#333}',
 	'.ytb-blue{background:#eef5fd;border:1px solid #b9d2ef;color:#123}',
 	'.ytb-green{background:#edf8ef;border:1px solid #a9d8b1;color:#123}',
+	'.ytb-banner .th{background:transparent!important;color:inherit!important;font-weight:600;border-bottom:1px solid rgba(0,0,0,.15)}',
 	'.ytb-kicker{font-size:11px;letter-spacing:.06em;text-transform:uppercase;opacity:.75}',
 	'.ytb-title{font-weight:600;font-size:1.1em;margin:2px 0}',
 	'.ytb-muted{opacity:.7;font-size:.92em}',
@@ -232,6 +233,17 @@ var Common = baseclass.extend({
 				E('div', { 'class': 'ytb-btns' }, btns)
 			]));
 		}
+		if (st.running && (st.phase == 'sniff' || st.kind == 'nodes')) {
+			var left = Math.max(0, (st.started || st.now) + (st.sniff_sec || 120) - st.now);
+			out.push(E('div', { 'class': 'ytb-banner ytb-yellow' }, [
+				E('div', {}, [
+					E('div', { 'class': 'ytb-kicker' }, _('Поиск узлов видео')),
+					E('div', { 'class': 'ytb-title' }, left > 0 ? _('Включите видео YouTube на ПК или айфоне прямо сейчас — осталось %d:%02d').format(Math.floor(left / 60), left % 60)
+						: _('Время вышло — видео можно выключить. Дальше всё идёт само.')),
+					E('div', {}, _('Разные ролики, можно 4K и шортсы. Даже если видео не грузится — попытки соединений тоже видно.'))
+				])
+			]));
+		}
 		if (st.first_running) {
 			var ask = st.first_step == 2 && /ВКЛЮЧИТЕ/.test(st.first_msg || '');
 			out.push(E('div', { 'class': 'ytb-banner ' + (ask ? 'ytb-yellow' : 'ytb-blue') }, [
@@ -288,7 +300,7 @@ var Common = baseclass.extend({
 		case 'first': return self.startFirst(view);
 		case 'check_save': return self.act(callCheck(20, 1), view);
 		case 'check': return self.act(callCheck(20, 0), view);
-		case 'fix': return self.confirm(_('Подобрать блок'), _('Zapret2 будет выключен ~20–25 мин: YouTube и Discord в доме не работают. Первые 2 минуты включите видео на ПК или айфоне — так находятся узлы.'), _('Подобрать'), 'cbi-button-action', function() { self.act(callFix(1), view); });
+		case 'fix': return self.confirm(_('Подобрать блок'), _('Zapret2 будет выключен ~20–25 мин: YouTube и Discord в доме не работают. Сразу после запуска появится жёлтая плашка с отсчётом: пока она висит (~2 мин), смотрите видео на ПК или айфоне — так находятся узлы.'), _('Подобрать'), 'cbi-button-action', function() { self.act(callFix(1), view); });
 		case 'blocktest': return self.act(callBlocktest('last'), view);
 		case 'apply': return self.confirm(_('Применить блок'), _('Будет сделана копия конфига Zapret2, вставлена секция «ytbest», Zapret2 перезапущен; замер до и после, при ухудшении — автооткат.'), _('Применить'), 'cbi-button-action', function() { self.act(callApply('last'), view); });
 		case 'goto_block': location.href = L.url('admin/services/ytbest/block'); return Promise.resolve();
@@ -365,13 +377,25 @@ var Common = baseclass.extend({
 	 */
 	mount: function(view, data) {
 		var self = this, box = E('div', {}, view.ytbDraw(data));
-		var sig = function(st) { var c = Object.assign({}, st || {}); delete c.now; delete c.elapsed_min; delete c.free_kb; return JSON.stringify(c); };
+		var sig = function(st) { var c = Object.assign({}, st || {}); delete c.now; delete c.elapsed_min; delete c.free_kb; delete c.mem_avail_kb; return JSON.stringify(c); };
 		var last = sig(data.st);
 		view.ytbRefresh = function() {
-			return view.ytbFetch().then(function(d) { last = sig(d.st); dom.content(box, view.ytbDraw(d)); });
+			return view.ytbFetch().then(function(d) {
+				/* раскрытые «Подробно/Полный отчёт» и прокрутка в них переживают перерисовку */
+				var open = [], scr = [];
+				box.querySelectorAll('details').forEach(function(x, i) { if (x.open) open.push(i); });
+				box.querySelectorAll('.ytb-pre').forEach(function(x, i) { scr[i] = x.scrollTop; });
+				last = sig(d.st); dom.content(box, view.ytbDraw(d));
+				var ds = box.querySelectorAll('details');
+				open.forEach(function(i) { if (ds[i]) ds[i].open = true; });
+				box.querySelectorAll('.ytb-pre').forEach(function(x, i) { if (scr[i]) x.scrollTop = scr[i]; });
+			});
 		};
 		poll.add(function() {
 			if (document.visibilityState === 'hidden' || view.ytbPause) return Promise.resolve();
+			/* человек выделяет текст на странице — не перерисовывать, иначе выделение пропадёт */
+			var sel = window.getSelection && window.getSelection();
+			if (sel && !sel.isCollapsed && sel.anchorNode && box.contains(sel.anchorNode)) return Promise.resolve();
 			return callStatus().then(function(st) {
 				if (st && (st.running || sig(st) != last)) return view.ytbRefresh();
 			}).catch(function() {});

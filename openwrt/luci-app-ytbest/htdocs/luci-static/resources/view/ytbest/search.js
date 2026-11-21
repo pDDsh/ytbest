@@ -24,7 +24,7 @@ function heat(counts, cand) {
 	var cell = function(o, t) {
 		if (!t) return E('td', { 'class': 'td', style: 'color:#999' }, '—');
 		var r = o / t, bg = r >= 0.8 ? '#bfe5c8' : r >= 0.5 ? '#e3f1c4' : r >= 0.25 ? '#fbe7b0' : r > 0 ? '#f8cfc9' : '#f1d0d0';
-		return E('td', { 'class': 'td', style: 'background:' + bg }, o + '/' + t);
+		return E('td', { 'class': 'td', style: 'color:#1d2229;background:' + bg }, o + '/' + t);
 	};
 	return E('div', { 'class': 'ytb-scroll' }, E('table', { 'class': 'table ytb-heat' }, [
 		E('tr', { 'class': 'tr table-titles' }, [ E('th', { 'class': 'th' }, '№'), E('th', { 'class': 'th' }, _('всего')) ]
