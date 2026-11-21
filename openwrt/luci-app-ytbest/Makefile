@@ -1,6 +1,6 @@
 # luci-app-ytbest — веб-интерфейс ytbest (Службы → YouTube (ytbest)), arch all.
 # Обычный пакет без luci.mk: JS-страницы, rpcd-плагин, ACL и меню кладутся как есть.
-# luci-base и rpcd — зависимости только установки (EXTRA_DEPENDS), в SDK их собирать не нужно.
+# luci-base и rpcd — зависимости только установки (EXTRA_DEPENDS), в SDK их собирать не нужно. Версия (>=0) обязательна для SDK 25.12 (apk).
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-ytbest
@@ -17,7 +17,7 @@ define Package/luci-app-ytbest
   TITLE:=LuCI support for ytbest
   URL:=https://github.com/pDDsh/ytbest
   DEPENDS:=+ytbest
-  EXTRA_DEPENDS:=luci-base, rpcd
+  EXTRA_DEPENDS:=luci-base (>=0), rpcd (>=0)
   PKGARCH:=all
 endef
 
