@@ -9,6 +9,11 @@ on:
     tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'Создать выпуск v<VER из ytbest.sh> с пакетами из этого запуска'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -117,12 +122,16 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release)
     needs: [ helpers, packages ]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+      - name: Version
+        id: ver
+        run: echo "tag=v$(sed -n 's/^VER=//p' ytbest.sh | head -1)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v7
         with:
           path: dist
@@ -139,6 +148,8 @@ jobs:
           ls -l rel
       - uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: rel/*
           body: |
             .ipk — OpenWrt 24.10 (opkg). Файлы `experimental-25.12-*.apk` — OpenWrt 25.12, на устройстве не проверялись.
