@@ -11,7 +11,7 @@
 // возможностей curl) передаётся настоящему curl без изменений.
 // Коды выхода как у curl: 0 успех, 6 не резолвится, 7 нет соединения,
 // 28 таймаут, 35 ошибка TLS, 56 обрыв при получении данных.
-package main
+package utlscurl
 
 import (
 	"bufio"
@@ -217,7 +217,8 @@ func classify(err error, deadline time.Time) (int, string) {
 	return 56, err.Error()
 }
 
-func main() {
+// Main — точка входа utlscurl (вызывается из ytbest-helper).
+func Main() {
 	if len(os.Args) < 2 {
 		delegate()
 	}

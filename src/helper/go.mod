@@ -1,4 +1,4 @@
-module utlscurl
+module ytbest-helper
 
 go 1.24
 

@@ -13,3 +13,10 @@ tests/mock/base/apply.*
 tests/mock/base/nodes*.txt
 tests/mock/base/candidates*.txt
 tests/mock/base/last_*.txt
+tests/mock/base/counts.tsv
+tests/mock/base/nodes.class
+tests/mock/base/partial*
+tests/mock/base/recover.log
+openwrt/ytbest-helper/files/
+bin/
+logs/
