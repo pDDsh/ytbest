@@ -16,6 +16,7 @@ J() { python3 -c 'import json,sys; d=json.load(sys.stdin); v=d; [v:=v[k] if not 
 wait_done() { i=0; while [ $i -lt 120 ]; do grep -q '^state=\(done\|stopped\|failed\)' "$YTB_RUN/status" 2>/dev/null && [ ! -d "$YTB_RUN/lock.d" ] && { sleep 1; return 0; }; sleep 1; i=$((i + 1)); done; return 1; }
 pkill -f '[y]tbest.sh _' 2>/dev/null
 cp "$YTB_T/zapret2.orig" "$YTB_T/zapret2"; rm -rf "$YTB_RUN"/status "$YTB_RUN"/lock.d "$YTB_BASE"/backup "$YTB_BASE"/apply.* "$YTB_BASE"/check.*
+cp "$YTB_T/block.txt" "$YTB_BASE/last_block.txt"   # self-contained: do not rely on state left by other suites
 pgrep -x nfqws2 >/dev/null || "$YTB_INIT" start; sleep 0.5
 
 busybox sh "$PL" list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if "check_start" in d and "status" in d else 1)' && ok "list: valid JSON" || bad "list"
