@@ -184,7 +184,7 @@ O=$(pk helper get); ! echo "$O" | grep -q 'скачиваю' && ok "helper: cach
 echo tampered >> "$YTB_RUN/helper/ytbest-helper"; O=$(pk helper get); echo "$O" | grep -q 'скачиваю' && [ "$("$YTB_RUN/helper/ytsniff")" = "fake-helper ytsniff " ] && ok "helper: tampered copy re-downloaded" || bad "helper tamper" "$O"
 pk helper clean >/dev/null; echo "evil" | gzip > "$HS/ytbest-helper-arm64.gz"
 O=$(pk helper get); echo "$O" | grep -q 'контрольная сумма НЕ совпала' && [ ! -e "$YTB_RUN/helper/ytbest-helper" ] && [ ! -e "$YTB_RUN/helper/.dl" ] && ok "helper: wrong checksum refused and removed" || bad "helper bad sum" "$O"
-rm -f "$HS/ytbest-helper-arm64.gz"; O=$(pk helper get); echo "$O" | grep -q 'скачать не удалось' && ok "helper: download failure reported" || bad "helper no src" "$O"
+rm -f "$HS/ytbest-helper-arm64.gz"; O=$(pk helper get); echo "$O" | grep -q 'скачать не удалось' && echo "$O" | grep -q 'подменный адрес' && echo "$O" | grep -q 'opkg install' && ok "helper: download failure reported" || bad "helper no src" "$O"
 echo "DISTRIB_ARCH='powerpc_464fp'" > "$P/release"; O=$(pk helper get); echo "$O" | grep -q "архитектуры 'powerpc_464fp' сборки нет" && ok "helper: unknown arch" || bad "helper arch" "$O"
 echo "DISTRIB_ARCH='aarch64_cortex-a53'" > "$P/release"; gzip -c "$HS/ytbest-helper-arm64" > "$HS/ytbest-helper-arm64.gz"
 O=$(pk check -n 3); echo "$O" | grep -q 'скачиваю в оперативную память' && ok "check: downloads helper first" || bad "check helper" "$O"

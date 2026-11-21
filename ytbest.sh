@@ -1721,7 +1721,7 @@ helper_fetch() {
 	# $1 URL $2 файл. YTB_HELPER_SRC — каталог с готовыми файлами (тесты)
 	if [ -n "$YTB_HELPER_SRC" ]; then cp "$YTB_HELPER_SRC/${1##*/}" "$2" 2>/dev/null; return; fi
 	if command -v curl >/dev/null 2>&1 && [ "$(readlink -f "$(command -v curl)")" != "$(readlink -f "$UTLS")" ]; then
-		curl -fsSL --max-time 120 -o "$2" "$1"
+		curl -fsSL --connect-timeout 15 --max-time 120 -o "$2" "$1"
 	elif command -v uclient-fetch >/dev/null 2>&1; then uclient-fetch -q -T 60 -O "$2" "$1"
 	else wget -q -T 60 -O "$2" "$1"; fi
 }
@@ -1746,7 +1746,14 @@ helper_ensure() {
 	echo "Помощника нет на флеше — скачиваю в оперативную память (~2 МБ; свободно $((MA / 1024)) МБ): $URL"
 	if ! helper_fetch "$URL" "$HRAM/.dl.gz" || [ ! -s "$HRAM/.dl.gz" ]; then
 		rm -f "$HRAM/.dl.gz"
-		echo "Помощник: скачать не удалось (нет доступа к github.com или выпуска v$VER). Поставьте пакет ytbest-helper."
+		HH=${URL#*://}; HH=${HH%%/*}; HIP=$(resolve4 "$HH")
+		echo "Помощник: скачать не удалось ($HH${HIP:+ → $HIP})."
+		case "$HIP" in 198.1[89].*)
+			echo "  $HH ведёт на подменный адрес прокси (ZeroBlock/sing-box fake-IP): трафик самого роутера туда не проходит." ;;
+		esac
+		echo "  Скачайте на ПК ytbest-helper_${VER}-r1_<архитектура>.ipk со страницы https://github.com/pDDsh/ytbest/releases/tag/v$VER,"
+		echo "  перенесите на роутер (scp -O файл root@192.168.1.1:/tmp/) и поставьте: opkg install /tmp/ytbest-helper_*.ipk"
+		echo "  Либо укажите свой адрес: uci set ytbest.main.helper_url='https://…/каталог'; uci commit ytbest"
 		return 1
 	fi
 	gunzip -c "$HRAM/.dl.gz" > "$HRAM/.dl" 2>/dev/null; rm -f "$HRAM/.dl.gz"
