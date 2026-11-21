@@ -39,6 +39,7 @@ var CSS = [
 	'.ytb-grey{background:#f0f1f3;border:1px solid #cfd3d8;color:#333}',
 	'.ytb-blue{background:#eef5fd;border:1px solid #b9d2ef;color:#123}',
 	'.ytb-green{background:#edf8ef;border:1px solid #a9d8b1;color:#123}',
+	'.ytb-banner .th{background:transparent!important;color:inherit!important;font-weight:600;border-bottom:1px solid rgba(0,0,0,.15)}',
 	'.ytb-kicker{font-size:11px;letter-spacing:.06em;text-transform:uppercase;opacity:.75}',
 	'.ytb-title{font-weight:600;font-size:1.1em;margin:2px 0}',
 	'.ytb-muted{opacity:.7;font-size:.92em}',
@@ -376,13 +377,25 @@ var Common = baseclass.extend({
 	 */
 	mount: function(view, data) {
 		var self = this, box = E('div', {}, view.ytbDraw(data));
-		var sig = function(st) { var c = Object.assign({}, st || {}); delete c.now; delete c.elapsed_min; delete c.free_kb; return JSON.stringify(c); };
+		var sig = function(st) { var c = Object.assign({}, st || {}); delete c.now; delete c.elapsed_min; delete c.free_kb; delete c.mem_avail_kb; return JSON.stringify(c); };
 		var last = sig(data.st);
 		view.ytbRefresh = function() {
-			return view.ytbFetch().then(function(d) { last = sig(d.st); dom.content(box, view.ytbDraw(d)); });
+			return view.ytbFetch().then(function(d) {
+				/* раскрытые «Подробно/Полный отчёт» и прокрутка в них переживают перерисовку */
+				var open = [], scr = [];
+				box.querySelectorAll('details').forEach(function(x, i) { if (x.open) open.push(i); });
+				box.querySelectorAll('.ytb-pre').forEach(function(x, i) { scr[i] = x.scrollTop; });
+				last = sig(d.st); dom.content(box, view.ytbDraw(d));
+				var ds = box.querySelectorAll('details');
+				open.forEach(function(i) { if (ds[i]) ds[i].open = true; });
+				box.querySelectorAll('.ytb-pre').forEach(function(x, i) { if (scr[i]) x.scrollTop = scr[i]; });
+			});
 		};
 		poll.add(function() {
 			if (document.visibilityState === 'hidden' || view.ytbPause) return Promise.resolve();
+			/* человек выделяет текст на странице — не перерисовывать, иначе выделение пропадёт */
+			var sel = window.getSelection && window.getSelection();
+			if (sel && !sel.isCollapsed && sel.anchorNode && box.contains(sel.anchorNode)) return Promise.resolve();
 			return callStatus().then(function(st) {
 				if (st && (st.running || sig(st) != last)) return view.ytbRefresh();
 			}).catch(function() {});
