@@ -51,7 +51,7 @@ var CSS = [
 	'.ytb-pre{white-space:pre-wrap;word-break:break-word;font-family:monospace;font-size:12px;background:#f6f7f9;border:1px solid #e1e4e8;border-radius:4px;padding:8px;max-height:420px;overflow:auto;color:#222}',
 	'.ytb-diff-add{background:#dff3e3;color:#17652b}.ytb-diff-del{background:#fbe0dd;color:#9b1c10}',
 	'.ytb-bars{display:flex;gap:10px;align-items:flex-end;height:100px}',
-	'.ytb-bars>div{flex:1;text-align:center;font-size:11px}',
+	'.ytb-bars>div{flex:0 0 48px;text-align:center;font-size:11px}',
 	'.ytb-bars>div>span{display:block;border-radius:3px;margin-bottom:3px}',
 	'.ytb-heat td{text-align:center;font-family:monospace;font-size:12px;padding:3px 6px!important}',
 	'.ytb-heat td.ytb-strat{text-align:left;white-space:nowrap}',
