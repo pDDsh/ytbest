@@ -4,8 +4,8 @@
 под конкретный ТСПУ провайдера, проверяет, жива ли стратегия, и вставляет новую в конфиг
 с копией и автооткатом.
 
-Текущая версия: **1.3** (CLI, доработки по совету моделей 21.11). Дальше: ревью Gemini, затем пакет `.ipk` + страница LuCI.
-Обновление с 1.2.x: `docs/update-1.3.md`.
+Текущая версия: **1.4** — пакеты `.ipk` (OpenWrt 24.10) и веб-интерфейс LuCI «Службы → YouTube (ytbest)».
+Установка пакетом и проверка на роутере: `docs/install-1.4.md`. Ручная установка 1.3: `docs/update-1.3.md`.
 
 ## Чем отличается от аналогов (честно)
 
@@ -39,12 +39,14 @@ ytbest selftest
 | Команда | Что делает |
 |---|---|
 | `ytbest selftest` | проверка установки |
+| `ytbest helper [status\|get\|clean]` | 1.4: помощник без пакета ytbest-helper — скачивается с GitHub (выпуск) в оперативную память со сверкой SHA-256 и проверкой свободной памяти (≥ 40 МБ); `clean` — освободить память |
+| `ytbest first [-t сек] [-b]` | 1.4: **первый запуск с нуля** (~40 мин), даже если YouTube не открывается совсем: шаг 1 — блок для сайта www.youtube.com и вставка; шаг 2 — по просьбе включить видео, подбор под узлы видео, вставка, эталон. Плюс широкий набор кандидатов (`candidates.wide.txt`) для другого провайдера |
 | `ytbest check [-n 10] [--save]` | ~30 с, при работающем Zapret2: соединения с отпечатком браузера к www.youtube.com, i.ytimg.com и узлам; сравнение с эталоном по каждому адресу. `--save` — записать эталон (`check -n 20 --save` точнее) |
 | `ytbest fix [-s] [-t сек]` | аварийный подбор 15–20 мин: прослушка узлов (смотрите YouTube), предпроверка, кандидаты, перепроверка лидеров, лесенка, блок целиком против текущего |
 | `ytbest status` / `report` / `block` / `stop` | ход / отчёт / готовый блок / остановить (Zapret2 вернётся) |
 | `ytbest apply [-y] [-n] [файл]` | вставить блок в `/etc/config/zapret2`: копия, секция `ytbest`, старые YouTube-секции выключаются, замер до/после, автооткат |
 | `ytbest undo` | вернуть конфиг как был до `apply` |
-| `ytbest nodes [сек]`, `auto`, `start` | найти узлы; полный подбор (старый режим, ~25 мин) |
+| `ytbest nodes [сек]`, `auto`, `start` | найти узлы; полный подбор (старый режим, ~25 мин). `start` без узлов подбирает для сайта www.youtube.com |
 | `ytbest blocktest [-r 8] [-c] [файл]` | 1.3: только «блок целиком одной строкой» (~3–5 мин, Zapret2 выключен): новый блок против текущего; итог `ytbest report blk` |
 | `ytbest watchdog on\|off` | 1.3: сторож в cron — поднимет Zapret2, если подбор оборвался аварийно (kill -9, нехватка памяти) |
 
@@ -66,11 +68,18 @@ ytbest selftest
 Порядок при новой блокировке: `check` → `fix` → `report` → `apply` → 4K-ролик + айфон →
 хорошо: `check -n 20 --save`, плохо: `undo`.
 
-## Сборка бинарников (Go 1.24)
+## Сборка
+
+Пакеты собирает GitHub Actions (`.github/workflows/build.yml`, OpenWrt SDK через `openwrt/gh-action-sdk`):
+`ytbest` (all), `ytbest-helper` (по архитектурам), `luci-app-ytbest` (all); артефакты — во вкладке Actions,
+по тегу `v*` — в Releases. Исходники пакетов — `openwrt/`; `sh openwrt/prepare.sh arm64` готовит фид
+(копирует скрипт, собирает Go-помощник).
+
+Go-помощник один на обе программы (`src/helper`, Go 1.24): выбор по имени симлинка или подкомандой.
 
 ```sh
-cd src/utlscurl && go mod tidy && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o ../../dist/utlscurl
-cd ../ytsniff  && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o ../../dist/ytsniff
+cd src/helper && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o ../../dist/ytbest-helper ./cmd/ytbest-helper
+ln -s ytbest-helper ../../dist/utlscurl; ln -s ytbest-helper ../../dist/ytsniff
 ```
 
 ## Тесты (макет роутера под BusyBox)
@@ -78,6 +87,8 @@ cd ../ytsniff  && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldfl
 ```sh
 sh tests/mock/smoke.sh      # базовый сценарий
 sh tests/mock/edge13.sh     # 1.3: обрыв потока, замок, восстановление, apply.state, fix, blocktest (44 проверки)
+sh tests/mock/edge14.sh     # 1.4: пакетная раскладка, uci, фоновые задачи, status --json, перенос, prerm, first, helper (78)
+sh tests/mock/rpcd.sh       # rpcd-плагин luci.ytbest (нужен jshn из libubox; без него — SKIP)
 ```
 
 ## Документы

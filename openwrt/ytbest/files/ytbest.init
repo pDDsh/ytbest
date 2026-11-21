@@ -1,0 +1,32 @@
+#!/bin/sh /etc/rc.common
+# ytbest: постоянных процессов нет. start/reload — строки cron по /etc/config/ytbest
+# (сторож и плановая проверка), boot — вернуть Zapret2, если подбор оборвался аварийно.
+# Долгие задачи (fix, blocktest) идут через setsid и замок, а не через procd:
+# reload и обновление пакета не должны их убивать.
+
+START=99
+STOP=10
+USE_PROCD=1
+
+YTBEST=/usr/bin/ytbest
+
+boot() {
+	"$YTBEST" _recover q
+	start "$@"
+}
+
+start_service() {
+	"$YTBEST" _cron >/dev/null
+}
+
+stop_service() {
+	"$YTBEST" _cron off >/dev/null
+}
+
+reload_service() {
+	"$YTBEST" _cron >/dev/null
+}
+
+service_triggers() {
+	procd_add_reload_trigger "ytbest"
+}

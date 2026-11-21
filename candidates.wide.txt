@@ -1,0 +1,23 @@
+# Широкий набор для незнакомого провайдера (ytbest first или option wide_pool '1').
+# Добавляется к расширенному набору: проверяется, только если у лучшего основного кандидата
+# меньше 50 %. Здесь приёмы, которые у SkyNet (СПб) НЕ работают, но работают у других:
+# фейки с TTL/autottl, badsum, tcp_ts, hostfakesplit, seqovl с шаблоном TLS.
+# Строки не проверялись на роутере: неподдерживаемые вашей версией Zapret2 получат 0 и в блок не попадут.
+--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:ip_autottl=-2,3-20 --lua-desync=multisplit:pos=1,midsld
+--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:ip_autottl=-2,3-20 --lua-desync=multidisorder:pos=1,midsld
+--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:ip_ttl=4 --lua-desync=multisplit:pos=1,midsld
+--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:badsum --lua-desync=multisplit:pos=1,midsld
+--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:badsum:repeats=6 --lua-desync=multidisorder:pos=1,midsld
+--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_md5 --lua-desync=multisplit:pos=1,midsld
+--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_ts=-1000 --lua-desync=multidisorder:pos=1,midsld
+--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_seq=1000000:repeats=6 --lua-desync=multisplit:pos=midsld
+--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,rndsni,dupsid:ip_autottl=-2,3-20 --lua-desync=fakedsplit:pos=midsld:ip_autottl=-2,3-20
+--payload=tls_client_hello --lua-desync=hostfakesplit:ip_autottl=-2,3-20
+--payload=tls_client_hello --lua-desync=hostfakesplit:tcp_md5
+--payload=tls_client_hello --lua-desync=hostfakesplit:badsum
+--payload=tls_client_hello --lua-desync=fakedsplit:pos=midsld:ip_autottl=-2,3-20
+--payload=tls_client_hello --lua-desync=fakeddisorder:pos=midsld:badsum
+--payload=tls_client_hello --lua-desync=fakeddisorder:pos=midsld:tcp_ts=-1000
+--payload=tls_client_hello --lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=fake_default_tls
+--payload=tls_client_hello --lua-desync=multisplit:pos=2,midsld
+--payload=tls_client_hello --lua-desync=multisplit:pos=sniext+1,midsld:seqovl=1

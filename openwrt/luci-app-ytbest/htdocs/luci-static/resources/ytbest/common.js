@@ -1,0 +1,398 @@
+'use strict';
+'require baseclass';
+'require rpc';
+'require fs';
+'require ui';
+'require dom';
+'require poll';
+
+/*
+ * Общая часть страниц ytbest: вызовы rpcd (luci.ytbest), чтение файлов данных (file.read, узкий ACL),
+ * плашки (Zapret2 выключен / подбор оборвался / занят сосед), «следующий шаг», прогресс и журнал,
+ * таблицы проверок, опрос status раз в 3 с (пауза, когда вкладка скрыта).
+ */
+
+var D = '/etc/ytbest/', T = '/tmp/ytbest/';
+
+var callStatus = rpc.declare({ object: 'luci.ytbest', method: 'status' });
+var callBackups = rpc.declare({ object: 'luci.ytbest', method: 'backups', expect: { backups: [] } });
+var callCurrent = rpc.declare({ object: 'luci.ytbest', method: 'current' });
+var callPartial = rpc.declare({ object: 'luci.ytbest', method: 'report_partial', expect: { text: '' } });
+var callCheck = rpc.declare({ object: 'luci.ytbest', method: 'check_start', params: [ 'attempts', 'save' ] });
+var callFix = rpc.declare({ object: 'luci.ytbest', method: 'fix_start', params: [ 'sniff' ] });
+var callBlocktest = rpc.declare({ object: 'luci.ytbest', method: 'blocktest_start', params: [ 'which' ] });
+var callApply = rpc.declare({ object: 'luci.ytbest', method: 'apply_start', params: [ 'which' ] });
+var callUndo = rpc.declare({ object: 'luci.ytbest', method: 'undo_start', params: [ 'backup', 'force' ] });
+var callNodes = rpc.declare({ object: 'luci.ytbest', method: 'nodes_start' });
+var callStop = rpc.declare({ object: 'luci.ytbest', method: 'stop' });
+var callRecover = rpc.declare({ object: 'luci.ytbest', method: 'recover', params: [ 'start' ] });
+var callSettings = rpc.declare({ object: 'luci.ytbest', method: 'settings_applied' });
+var callCleanup = rpc.declare({ object: 'luci.ytbest', method: 'cleanup_old' });
+var callFirst = rpc.declare({ object: 'luci.ytbest', method: 'first_start' });
+var callHelperClean = rpc.declare({ object: 'luci.ytbest', method: 'helper_clean' });
+
+var CSS = [
+	'.ytb-banner{border-radius:6px;padding:12px 16px;margin:0 0 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}',
+	'.ytb-banner>div:first-child{flex:1 1 320px;min-width:0}',
+	'.ytb-red{background:#fdecea;border:1px solid #e0a39c;color:#7a1c12}',
+	'.ytb-yellow{background:#fff7e0;border:1px solid #e6cf85;color:#5c4500}',
+	'.ytb-grey{background:#f0f1f3;border:1px solid #cfd3d8;color:#333}',
+	'.ytb-blue{background:#eef5fd;border:1px solid #b9d2ef;color:#123}',
+	'.ytb-green{background:#edf8ef;border:1px solid #a9d8b1;color:#123}',
+	'.ytb-kicker{font-size:11px;letter-spacing:.06em;text-transform:uppercase;opacity:.75}',
+	'.ytb-title{font-weight:600;font-size:1.1em;margin:2px 0}',
+	'.ytb-muted{opacity:.7;font-size:.92em}',
+	'.ytb-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px}',
+	'@media (max-width:900px){.ytb-grid{grid-template-columns:minmax(0,1fr)}}',
+	'.ytb-scroll{overflow-x:auto;max-width:100%}',
+	'.ytb-pill{display:inline-block;border-radius:10px;padding:0 8px;font-size:.88em;font-weight:600;white-space:nowrap}',
+	'.ytb-ok{background:#dff3e3;color:#17652b}.ytb-bad{background:#fbe0dd;color:#9b1c10}',
+	'.ytb-weak{background:#fff1c2;color:#6b5000}.ytb-unk{background:#eceef1;color:#555}',
+	'.ytb-pre{white-space:pre-wrap;word-break:break-word;font-family:monospace;font-size:12px;background:#f6f7f9;border:1px solid #e1e4e8;border-radius:4px;padding:8px;max-height:420px;overflow:auto;color:#222}',
+	'.ytb-diff-add{background:#dff3e3;color:#17652b}.ytb-diff-del{background:#fbe0dd;color:#9b1c10}',
+	'.ytb-bars{display:flex;gap:10px;align-items:flex-end;height:100px}',
+	'.ytb-bars>div{flex:0 0 48px;text-align:center;font-size:11px}',
+	'.ytb-bars>div>span{display:block;border-radius:3px;margin-bottom:3px}',
+	'.ytb-heat td{text-align:center;font-family:monospace;font-size:12px;padding:3px 6px!important}',
+	'.ytb-heat td.ytb-strat{text-align:left;white-space:nowrap}',
+	'.ytb-progress{height:10px;background:#e6e9ee;border-radius:5px;overflow:hidden;margin:8px 0}',
+	'.ytb-progress>div{height:100%;background:#2a6fd6}',
+	'.ytb-btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}',
+	'.ytb-mnav{display:none;margin-bottom:10px;width:100%}',
+	'@media (max-width:600px){.ytb-mnav{display:block}}',
+	'.ytb-mono{font-family:monospace}'
+].join('\n');
+
+function injectCSS() {
+	if (document.getElementById('ytb-css')) return;
+	document.head.appendChild(E('style', { id: 'ytb-css' }, CSS));
+}
+
+function read(name) {
+	var p = name.charAt(0) == '/' ? name : D + name;
+	return L.resolveDefault(fs.read(p), '').then(function(s) { return s || ''; });
+}
+
+function lines(s) {
+	return (s || '').split('\n').filter(function(l) { return l.length && l.charAt(0) != '#'; });
+}
+
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+function hm(epoch) {
+	if (!epoch) return '';
+	var d = new Date(epoch * 1000);
+	return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+function dmhm(epoch) {
+	if (!epoch) return '—';
+	var d = new Date(epoch * 1000);
+	return pad2(d.getDate()) + '.' + pad2(d.getMonth() + 1) + ' ' + hm(epoch);
+}
+
+/* check.last / check.base / apply.pre: строка 1 — «дата время site=N nodes=N [v=… fmt=2]», дальше хост<TAB>%<TAB>ok<TAB>n[<TAB>обрывов] */
+function parseCheck(s) {
+	var r = { when: '', site: -1, nodes: -1, verdict: '', hosts: [], map: {} };
+	var ls = (s || '').split('\n');
+	if (!ls[0]) return r;
+	var h = ls[0].split(' ');
+	r.when = (h[0] || '') + ' ' + (h[1] || '');
+	h.forEach(function(kv) {
+		var m = kv.match(/^(site|nodes|v)=(.*)$/);
+		if (m) r[m[1] == 'v' ? 'verdict' : m[1]] = (m[1] == 'v') ? m[2] : +m[2];
+	});
+	ls.slice(1).forEach(function(l) {
+		var f = l.split('\t');
+		if (f.length < 4 || !f[0]) return;
+		var e = { host: f[0], pct: +f[1], ok: +f[2], n: +f[3], cut: +(f[4] || 0) };
+		r.hosts.push(e); r.map[e.host] = e;
+	});
+	return r;
+}
+
+function snOf(h) { return h.replace(/^rr?\d+---/, ''); }
+function isGv(h) { return /googlevideo\.com$/.test(h); }
+function shortHost(h) { return h.replace(/\.googlevideo\.com$/, ''); }
+
+function baseFor(base, host) {
+	if (base.map[host]) return base.map[host];
+	if (isGv(host)) for (var i = 0; i < base.hosts.length; i++)
+		if (isGv(base.hosts[i].host) && snOf(base.hosts[i].host) == snOf(host)) return base.hosts[i];
+	return null;
+}
+
+var VERDICT = {
+	ok: [ 'ytb-ok', _('стратегия жива') ], weak: [ 'ytb-weak', _('слабее эталона') ], bad: [ 'ytb-bad', _('похоже на новую блокировку') ],
+	cut: [ 'ytb-bad', _('обрыв потока') ], site: [ 'ytb-bad', _('сайт не открывается') ], changed: [ 'ytb-weak', _('узлы сменились') ],
+	incomplete: [ 'ytb-weak', _('замер неполный') ], nodata: [ 'ytb-unk', _('нет данных') ]
+};
+function pill(cls, text) { return E('span', { 'class': 'ytb-pill ' + cls }, text); }
+function verdictPill(v) { var x = VERDICT[v]; return x ? pill(x[0], x[1]) : pill('ytb-unk', v || _('нет итога')); }
+
+/* вердикт строки таблицы проверки — те же пороги, что в ytbest (cmp_hosts) */
+function rowVerdict(e, b, weak) {
+	if (!isGv(e.host) && e.cut > 0 && e.cut * 100 >= e.n * 30) return pill('ytb-bad', _('обрыв'));
+	if (!b) return pill('ytb-unk', _('нет эталона'));
+	var d = b.pct - e.pct;
+	if (d >= 50 || (b.pct >= 30 && e.pct * 4 <= b.pct)) return pill('ytb-bad', _('плохо'));
+	if (d >= (weak || 30) || (b.pct >= 15 && e.pct == 0)) return pill('ytb-weak', _('хуже'));
+	return pill('ytb-ok', _('ок'));
+}
+
+function checkTable(cur, base, weak) {
+	if (!cur.hosts.length) return E('p', { 'class': 'ytb-muted' }, _('Проверок ещё не было.'));
+	var rows = cur.hosts.map(function(e) {
+		var b = baseFor(base, e.host);
+		var stream = isGv(e.host) ? pill('ytb-unk', _('? не проверен'))
+			: (e.cut > 0 ? pill('ytb-bad', _('обрыв %d из %d').format(e.cut, e.n)) : _('полный'));
+		return E('tr', { 'class': 'tr' }, [
+			E('td', { 'class': 'td ytb-mono' }, shortHost(e.host)),
+			E('td', { 'class': 'td' }, e.ok + '/' + e.n),
+			E('td', { 'class': 'td' }, b ? b.pct + ' %' : '—'),
+			E('td', { 'class': 'td' }, stream),
+			E('td', { 'class': 'td' }, rowVerdict(e, b, weak))
+		]);
+	});
+	return E('div', { 'class': 'ytb-scroll' }, E('table', { 'class': 'table' }, [
+		E('tr', { 'class': 'tr table-titles' }, [ _('Хост'), _('Успех'), _('Эталон'), _('Поток'), _('Вердикт') ].map(function(t) { return E('th', { 'class': 'th' }, t); }))
+	].concat(rows)));
+}
+
+/* --------------------------------------------------------------- действия */
+function notify(res, okText) {
+	var ok = res && (res.ok === true || res.ok === 1 || res.ok === '1');
+	ui.addNotification(null, E('p', {}, (res && res.msg) ? res.msg : (okText || '')), ok ? 'info' : 'warning');
+	return ok;
+}
+function fail(err) { ui.addNotification(null, E('p', {}, _('Ошибка вызова: %s').format(err && err.message ? err.message : err)), 'danger'); }
+
+var Common = baseclass.extend({
+	D: D, T: T,
+	read: read, lines: lines, parseCheck: parseCheck, checkTable: checkTable, verdictPill: verdictPill, pill: pill,
+	hm: hm, dmhm: dmhm, shortHost: shortHost, isGv: isGv, snOf: snOf, baseFor: baseFor,
+	callStatus: callStatus, callBackups: callBackups, callCurrent: callCurrent, callPartial: callPartial,
+	callCheck: callCheck, callFix: callFix, callBlocktest: callBlocktest, callApply: callApply, callUndo: callUndo,
+	callNodes: callNodes, callStop: callStop, callRecover: callRecover, callSettings: callSettings, callCleanup: callCleanup, callFirst: callFirst, callHelperClean: callHelperClean,
+	notify: notify, fail: fail,
+
+	css: injectCSS,
+
+	busy: function(st) { return !!(st && (st.running || st.busy_other || st.first_running)); },
+
+	/* первый запуск: подтверждение и старт */
+	startFirst: function(view) {
+		var self = this;
+		return self.confirm(_('Первый запуск'), _('Два шага, ~40 мин. Шаг 1: блок для сайта www.youtube.com (работает, даже если YouTube не открывается совсем) и вставка в Zapret2. Шаг 2: когда на этой странице появится жёлтая плашка — включите видео YouTube на ПК или телефоне на 2 минуты; затем подбор под узлы видео и вставка. Почти всё это время Zapret2 выключен.'), _('Начать'), 'cbi-button-action', function() { self.act(callFirst(), view); });
+	},
+
+	/* запуск действия: rpc -> уведомление -> обновить страницу */
+	act: function(p, view) {
+		return p.then(function(res) { notify(res); if (view && view.ytbRefresh) return view.ytbRefresh(); }).catch(fail);
+	},
+
+	confirm: function(title, text, label, cls, fn) {
+		ui.showModal(title, [
+			E('p', {}, text),
+			E('div', { 'class': 'right' }, [
+				E('button', { 'class': 'btn', click: ui.hideModal }, _('Отмена')), ' ',
+				E('button', { 'class': 'btn ' + (cls || 'cbi-button-action'), click: function() { ui.hideModal(); fn(); } }, label)
+			])
+		]);
+	},
+
+	/* плашки над содержимым на всех вкладках */
+	banners: function(st, view) {
+		var self = this, out = [];
+		if (!st || st.state === undefined) return E('div', {}, E('div', { 'class': 'ytb-banner ytb-red' }, _('ytbest не отвечает (status). Проверьте установку: ytbest selftest')));
+		if (st.zapret_stopped_by_ytbest) {
+			var until = st.until ? _(' до ~%s').format(hm(st.until)) : '';
+			out.push(E('div', { 'class': 'ytb-banner ytb-red' }, [
+				E('div', {}, [
+					E('div', { 'class': 'ytb-title' }, _('Zapret2 выключен ytbest\'ом%s. YouTube в доме сейчас не работает.').format(until)),
+					E('div', {}, _('Не включайте Zapret2 вручную в Zapret Manager — это испортит подбор.'))
+				]),
+				E('button', { 'class': 'btn cbi-button-negative', click: ui.createHandlerFn(view, function() {
+					return self.act(callStop(), view);
+				}) }, _('Остановить и вернуть Zapret2'))
+			]));
+		}
+		if (st.partial) {
+			var btns = [ E('button', { 'class': 'btn', click: ui.createHandlerFn(view, function() {
+				return callPartial().then(function(t) { ui.showModal(_('Частичный отчёт'), [ E('div', { 'class': 'ytb-pre' }, t),
+					E('div', { 'class': 'right' }, E('button', { 'class': 'btn', click: ui.hideModal }, _('Закрыть'))) ]); }).catch(fail);
+			}) }, _('Показать частичный отчёт')) ];
+			if (!st.zapret_running) btns.push(E('button', { 'class': 'btn cbi-button-negative', click: ui.createHandlerFn(view, function() {
+				return self.act(callRecover(1), view);
+			}) }, _('Вернуть Zapret2')));
+			out.push(E('div', { 'class': 'ytb-banner ytb-yellow' }, [
+				E('div', {}, [
+					E('div', { 'class': 'ytb-title' }, _('Подбор %s оборвался.').format(st.partial_when || '')),
+					E('div', {}, (st.zapret_running ? _('Zapret2 уже запущен.') : _('Zapret2 НЕ запущен.')) + ' ' +
+						_('Проверенное сохранено (логов: %d).').format(st.partial_logs || 0))
+				]),
+				E('div', { 'class': 'ytb-btns' }, btns)
+			]));
+		}
+		if (st.first_running) {
+			var ask = st.first_step == 2 && /ВКЛЮЧИТЕ/.test(st.first_msg || '');
+			out.push(E('div', { 'class': 'ytb-banner ' + (ask ? 'ytb-yellow' : 'ytb-blue') }, [
+				E('div', {}, [ E('div', { 'class': 'ytb-kicker' }, _('Первый запуск')), E('div', { 'class': 'ytb-title' }, st.first_msg || '') ]),
+				E('button', { 'class': 'btn cbi-button-negative', click: ui.createHandlerFn(view, function() { return self.act(callStop(), view); }) }, _('Остановить'))
+			]));
+		} else if (st.first_step == 9 && st.first_result != 'ok' && st.now - st.first_epoch < 86400) {
+			out.push(E('div', { 'class': 'ytb-banner ytb-yellow' }, [
+				E('div', {}, [ E('div', { 'class': 'ytb-kicker' }, _('Первый запуск')), E('div', { 'class': 'ytb-title' }, st.first_msg || '') ]),
+				E('button', { 'class': 'btn', disabled: self.busy(st) ? '' : null, click: ui.createHandlerFn(view, function() { return self.startFirst(view); }) }, _('Запустить заново'))
+			]));
+		}
+		if (st.busy_other) {
+			var who = { bcw: 'bcw (blockcheckw)', tspu: 'TSPU test', blockcheck: 'blockcheck2' }[st.busy_other] || st.busy_other;
+			out.push(E('div', { 'class': 'ytb-banner ytb-grey' }, _('Сейчас работает %s — запуск проверок и подбора недоступен.').format(who)));
+		}
+		if (!st.zapret_running && !st.zapret_stopped_by_ytbest && !st.partial && !st.running)
+			out.push(E('div', { 'class': 'ytb-banner ytb-grey' }, [
+				E('div', {}, _('Zapret2 сейчас не работает (выключен не ytbest\'ом). Проверка невозможна.')),
+				E('button', { 'class': 'btn', click: ui.createHandlerFn(view, function() { return self.act(callRecover(1), view); }) }, _('Запустить Zapret2'))
+			]));
+		return E('div', {}, out);
+	},
+
+	/* навигация по вкладкам на узком экране (вкладки LuCI там тесные) */
+	mobileNav: function(cur) {
+		var tabs = [ [ 'overview', _('Обзор') ], [ 'search', _('Подбор') ], [ 'block', _('Блок и откат') ], [ 'settings', _('Настройки') ] ];
+		return E('select', { 'class': 'cbi-input-select ytb-mnav', change: function(ev) { location.href = L.url('admin/services/ytbest', ev.target.value); } },
+			tabs.map(function(t) { return E('option', { value: t[0], selected: t[0] == cur ? '' : null }, t[1]); }));
+	},
+
+	/* вычисление «следующего шага» (дизайн 2.2) */
+	nextStep: function(st) {
+		if (!st || st.running || st.first_running || st.state === undefined) return null;
+		if (!st.has_base && !st.apply_epoch && !st.block_epoch && !st.first_step)
+			return { kind: 'first', title: _('Первый запуск: настроить с нуля'), text: _('ytbest сам подберёт и вставит блок для YouTube: сначала для сайта, потом под узлы видео. Работает, даже если YouTube сейчас не открывается совсем. ~40 мин, Zapret2 почти всё время выключен.'), label: _('Первый запуск · ~40 мин') };
+		var bad = [ 'bad', 'cut', 'site' ].indexOf(st.last_check_verdict) >= 0;
+		if (!st.has_base)
+			return { kind: 'check_save', title: _('Сохраните эталон «всё работает»'), text: _('Когда YouTube работает хорошо — проверьте и запомните результат: дальше будет с чем сравнивать. ~1 мин, Zapret2 не выключается.'), label: _('Проверить и сохранить эталон') };
+		if (bad && st.report_epoch < st.last_check_epoch)
+			return { kind: 'fix', title: _('Проверка хуже эталона — подберите блок заново'), text: _('Подбор займёт ~20–25 мин. Всё это время Zapret2 выключен и YouTube в доме не работает.'), label: _('Подобрать · ~25 мин') };
+		if (st.block_epoch > st.apply_epoch && st.block_epoch > st.blocktest_epoch)
+			return { kind: 'blocktest', title: _('Есть свежий блок — проверьте его целиком'), text: _('Новый блок против текущего, ~3–5 мин, Zapret2 на это время выключен.'), label: _('Проверить блок') };
+		if (st.blocktest_verdict == 'better' && st.blocktest_epoch > st.apply_epoch && st.block_epoch <= st.blocktest_epoch)
+			return { kind: 'apply', title: _('Новый блок лучше текущего — можно применить'), text: _('С копией конфига, замером до и после и автооткатом, если станет хуже.'), label: _('Применить') };
+		if (st.apply_epoch && st.now - st.apply_epoch < 86400)
+			return { kind: 'goto_block', title: _('Блок применён %s — сравните и при необходимости откатите').format(st.apply_when), text: _('Посмотрите 4K-ролик пару минут и айфон. Если стало хуже — «Откатить».'), label: _('Открыть «Блок и откат»') };
+		return { kind: 'check', title: _('Всё спокойно — можно проверить, жива ли стратегия'), text: _('~1 мин, Zapret2 не выключается.'), label: _('Проверить') };
+	},
+
+	runStep: function(step, view) {
+		var self = this;
+		switch (step.kind) {
+		case 'first': return self.startFirst(view);
+		case 'check_save': return self.act(callCheck(20, 1), view);
+		case 'check': return self.act(callCheck(20, 0), view);
+		case 'fix': return self.confirm(_('Подобрать блок'), _('Zapret2 будет выключен ~20–25 мин: YouTube и Discord в доме не работают. Первые 2 минуты включите видео на ПК или айфоне — так находятся узлы.'), _('Подобрать'), 'cbi-button-action', function() { self.act(callFix(1), view); });
+		case 'blocktest': return self.act(callBlocktest('last'), view);
+		case 'apply': return self.confirm(_('Применить блок'), _('Будет сделана копия конфига Zapret2, вставлена секция «ytbest», Zapret2 перезапущен; замер до и после, при ухудшении — автооткат.'), _('Применить'), 'cbi-button-action', function() { self.act(callApply('last'), view); });
+		case 'goto_block': location.href = L.url('admin/services/ytbest/block'); return Promise.resolve();
+		}
+	},
+
+	nextStepBanner: function(st, view) {
+		var self = this, step = this.nextStep(st);
+		if (!step) return E('div');
+		var hidden = false;
+		try { hidden = localStorage.getItem('ytbest.hideStep') == step.kind; } catch (e) {}
+		var body = E('div', { style: hidden ? 'display:none' : '' }, [
+			E('div', { 'class': 'ytb-title' }, step.title), E('div', { 'class': 'ytb-muted' }, step.text) ]);
+		var btn = E('button', { 'class': 'btn cbi-button-action', disabled: (self.busy(st) && step.kind != 'goto_block') ? '' : null,
+			click: ui.createHandlerFn(view, function() { return self.runStep(step, view); }) }, step.label);
+		var tog = E('button', { 'class': 'btn', title: _('Свернуть / развернуть'), click: function() {
+			hidden = !hidden; body.style.display = hidden ? 'none' : '';
+			try { if (hidden) localStorage.setItem('ytbest.hideStep', step.kind); else localStorage.removeItem('ytbest.hideStep'); } catch (e) {}
+		} }, '⌃');
+		return E('div', { 'class': 'ytb-banner ytb-blue' }, [
+			E('div', {}, [ E('div', { 'class': 'ytb-kicker' }, _('Следующий шаг')), body ]),
+			E('div', { 'class': 'ytb-btns' }, [ btn, tog ])
+		]);
+	},
+
+	/* прогресс задачи + сворачиваемый журнал (run.log перечитывается целиком, показываем хвост) */
+	progress: function(st, log, view) {
+		var self = this;
+		if (!st || !(st.running || st.state == 'running' || st.state == 'starting' || st.state == 'analyzing')) return E('div');
+		var kindText = { fix: _('Подбор'), start: _('Подбор'), blocktest: _('Проверка блока целиком'), check: _('Проверка'), apply: _('Вставка блока'), undo: _('Откат'), nodes: _('Поиск узлов') }[st.kind] || _('Задача');
+		var pct = st.total > 0 ? st.percent : null;
+		var info = st.total > 0 ? _('%d %% (%d из ~%d проверок), сейчас: %s %s').format(st.percent, st.cnt, st.total, st.phase_text, self.shortHost(st.node || ''))
+			: _('сейчас: %s').format(st.phase_text || st.kind);
+		var tail = (log || '').split('\n').slice(-40).join('\n');
+		var open = !!(view && view.ytbLogOpen);
+		var det = E('details', { open: open ? '' : null, toggle: function(ev) { if (view) view.ytbLogOpen = ev.target.open; } }, [
+			E('summary', {}, _('Журнал (последние 40 строк)')), E('div', { 'class': 'ytb-pre' }, tail) ]);
+		return E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, kindText + (st.state == 'analyzing' ? _(' — подсчёт результатов') : '')),
+			E('div', {}, info),
+			pct !== null ? E('div', { 'class': 'ytb-progress' }, E('div', { style: 'width:' + pct + '%' })) : E('div', { 'class': 'ytb-progress' }, E('div', { style: 'width:5%' })),
+			E('div', { 'class': 'ytb-muted' }, _('Прошло %d мин из ~%d%s.').format(st.elapsed_min, st.est_min, st.until ? _(', закончится ~%s').format(hm(st.until)) : '')),
+			E('div', { 'class': 'ytb-btns', style: 'margin:8px 0' }, [
+				[ 'fix', 'start', 'blocktest', 'nodes' ].indexOf(st.kind) >= 0 ? E('button', { 'class': 'btn cbi-button-negative', click: ui.createHandlerFn(view, function() {
+					return self.act(callStop(), view);
+				}) }, _('Остановить и вернуть Zapret2')) : E('span', { 'class': 'ytb-muted' }, _('Короткая задача — дождитесь окончания.'))
+			]),
+			det
+		]);
+	},
+
+	/* итог фоновой задачи (check/apply/undo/nodes): хвост run.log */
+	lastJob: function(st, log) {
+		if (!st || st.running || [ 'done', 'failed' ].indexOf(st.state) < 0 || [ 'check', 'apply', 'undo', 'nodes', 'fix', 'blocktest' ].indexOf(st.kind) < 0) return E('div');
+		var name = { check: _('проверка'), apply: _('вставка блока'), undo: _('откат'), nodes: _('поиск узлов'), fix: _('подбор'), blocktest: _('проверка блока') }[st.kind];
+		var tail = (log || '').split('\n').filter(function(l) { return l.trim().length; }).slice(-12).join('\n');
+		return E('details', { 'class': 'cbi-section' }, [
+			E('summary', {}, (st.state == 'failed' ? _('Не запустилось: %s') : _('Последняя задача: %s')).format(name) + (st.rc > 0 ? _(' (код %d)').format(st.rc) : '')),
+			E('div', { 'class': 'ytb-pre' }, tail)
+		]);
+	},
+
+	header: function(st) {
+		var bits = [ 'ytbest ' + (st.version || '?') ];
+		bits.push(st.watchdog ? _('сторож включён') : _('сторож выключен'));
+		bits.push(st.schedule ? _('плановая проверка: вкл.') : _('плановая проверка: выкл.'));
+		if (st.free_kb >= 0) bits.push(_('флеш свободно %d МБ').format(Math.round(st.free_kb / 1024)));
+		return E('div', { 'class': 'ytb-muted', style: 'text-align:right;margin-bottom:8px' }, bits.join(' · '));
+	},
+
+	/*
+	 * Подключение страницы: view.ytbFetch() -> Promise<data>, view.ytbDraw(data) -> Node.
+	 * Опрос status раз в 3 с; если что-то поменялось или идёт задача — перечитать и перерисовать.
+	 */
+	mount: function(view, data) {
+		var self = this, box = E('div', {}, view.ytbDraw(data));
+		var sig = function(st) { var c = Object.assign({}, st || {}); delete c.now; delete c.elapsed_min; delete c.free_kb; return JSON.stringify(c); };
+		var last = sig(data.st);
+		view.ytbRefresh = function() {
+			return view.ytbFetch().then(function(d) { last = sig(d.st); dom.content(box, view.ytbDraw(d)); });
+		};
+		poll.add(function() {
+			if (document.visibilityState === 'hidden' || view.ytbPause) return Promise.resolve();
+			return callStatus().then(function(st) {
+				if (st && (st.running || sig(st) != last)) return view.ytbRefresh();
+			}).catch(function() {});
+		}, 3);
+		return box;
+	},
+
+	/* простое построчное сравнение двух блоков */
+	diff: function(oldText, newText) {
+		var a = lines(oldText), b = lines(newText);
+		var strip = function(l) { return l.replace(/:strategy=\d+$/, ''); };
+		var bs = {}, as = {};
+		b.forEach(function(l) { bs[strip(l)] = 1; }); a.forEach(function(l) { as[strip(l)] = 1; });
+		var mk = function(arr, other, sign, cls) {
+			return E('div', { 'class': 'ytb-pre', style: 'max-height:none' }, arr.map(function(l) {
+				var ch = !other[strip(l)];
+				return E('div', { 'class': ch ? cls : '' }, (ch ? sign + ' ' : '  ') + l.replace(/^--lua-desync=/, ''));
+			}));
+		};
+		return { left: mk(a, bs, '-', 'ytb-diff-del'), right: mk(b, as, '+', 'ytb-diff-add'), same: a.join('\n') == b.join('\n') };
+	}
+});
+
+return Common;

@@ -88,8 +88,53 @@ sniffer on br-lan,tailscale0).
 - Data on router: /root/ytbest/{candidates*.txt,nodes.txt,nodes.prev.txt,last_report.txt,
   last_block.txt,check.base,check.last,apply.state,apply.after,backup/}. Runtime: /tmp/ytbest.
 
+## 1.4 packaging + LuCI (branch claude/project-thread-6etri6, PR #2)
+- Layout: packaged when script is `/usr/bin/ytbest` (or YTB_PKG=1): data `/etc/ytbest` (700/600), helpers
+  `/usr/libexec/ytbest/{ytbest-helper,utlscurl,ytsniff}`, defaults `/usr/share/ytbest/candidates*.txt` (own copy in
+  `$BASE` wins), settings `/etc/config/ytbest` read by awk `cfg()` (YTB_YCONF; YTB_* env wins). Manual 1.3 install unchanged.
+- New: `-b` background for check/fix/apply/undo/nodes/blocktest (`bg_start` takes lock, `_bg` child takes it over,
+  status `state=done kind=… rc=…`; fix/blocktest in bg write their own output to `$RUN/job.log`), `status --json`
+  (flat, printf + jesc, no jshn), `backups`, `undo [-y] [NAME]`, `current`, `recover [--start]`, `cleanup-old [--all]`,
+  `_migrate` (postinst), `_prerm`, `_cron [off]` (init start/reload/stop). Backups `zapret2.YYYYMMDD-HHMMSS.<apply|undo|migrate>`
+  (BK_RE), undo also backs up. check.last header gets ` v=VERDICT fmt=2`; check.hist (20); apply.state `FMT=2`;
+  counts.tsv/last_cand.txt/nodes.class/apply.pre/apply.post saved for LuCI; run.log rotated to run.log.1 per job.
+- Packages in `openwrt/` (feed dir): `ytbest` (all), `ytbest-helper` (prebuilt Go per GOARCH via `openwrt/prepare.sh`,
+  STRIP disabled), `luci-app-ytbest` (plain Makefile, EXTRA_DEPENDS luci-base, rpcd). rpcd plugin
+  `/usr/libexec/rpcd/luci.ytbest` (sh+jshn, strict params, only starts jobs); ACL file.read on listed files only.
+  JS: `resources/ytbest/common.js` (rpc, banners, next step, progress, poll 3 s) + views overview/search/block/settings.
+- Go: single module `src/helper` (packages utlscurl, ytsniff; cmd/ytbest-helper dispatches by argv[0] or subcommand).
+  Size: utlscurl has its own minimal HTTP/1.1 + HTTP/2 client (`utlscurl/fetch.go`, unit-tested against net/http in
+  `fetch_test.go`, `go test` in CI) instead of net/http+x/net/http2; build `-gcflags=all=-l`. arm64 6.49 → 5.18 MB
+  (~2.3 MB on flash with per-4K zlib estimate). utls itself still imports net/http and klauspost/brotli — no further
+  cut without forking utls. HTTP/2 against real Google servers not testable from the cloud (proxy forces HTTP/1.1).
+- CI `.github/workflows/build.yml`: tests + SDK (openwrt/sdk docker, 24.10.8 ipk ×5 arches, 25.12.6 apk experimental).
+- `ytbest first [-t SEC] [-b]` (first launch, for sharing with other users): detached driver `_first` (pid `$RUN/first.pid`,
+  state `$RUN/first.state` `step=1|2|9 result=run|ok|fail|stop started= msg=…`, log `$RUN/first.log`; holds no lock, each step
+  takes its own): step 1 `YTB_FIRST=1 fix -s` (forces www.youtube.com as hard target unless "open") → `apply -y`; step 2
+  `YTB_FIRST=2 fix` (sniff, asks to play a video) → `apply -y` → `check --save`. YTB_FIRST or `option wide_pool 1` appends
+  `candidates.wide.txt` (TTL/badsum/hostfakesplit… for other ISPs, unverified) to the extra pool. `stop` kills the driver first.
+  status_json: first_running/first_step/first_result/first_msg/first_epoch/wide_pool. rpcd `first_start`. `start` without
+  nodes → www.youtube.com. Requires a Zapret2 strategy with hostlist `$HL` (apply inserts next to it; no section creation).
+- Helper is optional (ytbest no longer DEPENDS on ytbest-helper). PKG without `$LIBEXEC/ytbest-helper` → HMODE=ram:
+  UTLS/SNIFF in `$RUN/helper`; `helper_ensure` (called where UTLS/SNIFF are needed: check, fix, first, blocktest, nodes,
+  start browser, selftest) maps DISTRIB_ARCH → GOARCH (arm64/arm/mipsle/amd64), checks MemAvailable ≥ 40 MB and /tmp ≥ 12 MB,
+  downloads `<helper_url or github releases/download/v$VER>/ytbest-helper-$GA.gz` (curl, uclient-fetch or wget), verifies
+  SHA-256 against `$SHARE/helpers.sha256` (shipped in package ytbest). `ytbest helper [status|get|clean]`, rpcd
+  `helper_clean`, status_json `helper` (disk|ram|none) + `mem_avail_kb`. Test knobs: YTB_HELPER_SRC, YTB_RELEASE,
+  YTB_MEMINFO, YTB_HSUM. CI job `helpers` builds all GOARCHs once (`prepare.sh helpers` → dist/helpers), packages reuse
+  it, release attaches `*.gz` + helpers.sha256. RAM download works only after a `v$VER` GitHub release exists.
+- Router install/test steps: `docs/install-1.4.md`.
+- Router 2026-11-21 13:00–14:55 MSK (release v1.4.0, ipk installed by hand via scp — the router itself cannot reach github.com:
+  ZeroBlock fake-IP 198.18.x, router-originated traffic not proxied → RAM helper download fails there; hint added). Verified:
+  migration from /root/ytbest, LuCI 4 tabs on real LuCI, check from LuCI (bg) = baseline, blocktest -c from LuCI 23/24
+  (blockcheck2 accepted), undo from LuCI to the migrate backup (uci -c export path OK, undo backup created), selftest,
+  watchdog on after install, cleanup-old freed 8.1 MB; flash free 20.5 → 21.9 MB. Not verified: apply, fix/first on the
+  router, apk on 25.12, RAM helper download (blocked here).
+- Never put the strings "ytbest.sh _" or "utlscurl" in your own shell command lines while running tests: tests
+  `pkill -f '[y]tbest.sh _'` / `pkill -f '[u]tlscurl'` kill that shell.
+
 ## Testing
-`sh tests/mock/smoke.sh` and `sh tests/mock/edge13.sh` (44 PASS/FAIL cases for 1.3) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
+`sh tests/mock/smoke.sh`, `sh tests/mock/edge13.sh` (44 cases, 1.3), `sh tests/mock/edge14.sh` (79, 1.4), `sh tests/mock/rpcd.sh` (18, needs jshn from libubox) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
 Knobs in `tests/mock/env.sh`. For `fix` tests: `. tests/mock/env.sh; busybox sh $S fix -s` then poll
 `$S status`; `MOCK_HARSH=1|2|3` changes mock blockcheck2 pass rates (3 forces the extra pool).
 Mock utlscurl knobs: `MOCK_CUT` (% of site fetches cut at 14 KB), `MOCK_OLD=1` (1.2 utlscurl), `MOCK_IMG` (image size).

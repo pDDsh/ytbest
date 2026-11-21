@@ -12,7 +12,7 @@ grep -vE '^(#|$)' "$LIST_HTTPS_TLS13" | while IFS= read -r L; do
   case "$D" in *soft*) p=100;; www.youtube.com) case "$L" in *multidisorder*) p=100;; *) p=0;; esac;; esac
   case "$L" in *lua-init*circular*multidisorder:pos=midsld:strategy=1*) p=80;; *lua-init*) p=55;; esac
   case "$L" in *badsum*) p=0;; esac
-  [ "$MOCK_HARSH" = 3 ] && case "$L" in *lua-init*) ;; *fakedsplit:pos=midsld:tcp_seq=-10000*|*host+1:tcp_md5*) p=80;; *) p=5;; esac
+  [ "$MOCK_HARSH" = 3 ] && case "$L" in *lua-init*) ;; *fakedsplit:pos=midsld:tcp_seq=-10000*|*host+1:tcp_md5*) p=80;; *) p=0;; esac   # p=0: main pool must stay < 50 % (p=5 was flaky)
   [ "$MOCK_HARSH" = 2 ] && case "$L" in *lua-init*) ;; *seqovl=1*) p=90;; *) p=$((p / 5));; esac
   [ "$MOCK_HARSH" = 1 ] && case "$L$D" in *lua-init*|*soft*) ;; *tcp_seq=-10000*googlevideo*) p=85;; *googlevideo*) p=$((p / 4));; esac
   i=0; c=0

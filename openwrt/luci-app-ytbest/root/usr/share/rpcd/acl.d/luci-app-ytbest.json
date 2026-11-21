@@ -1,0 +1,37 @@
+{
+	"luci-app-ytbest": {
+		"description": "Grant access to ytbest (YouTube strategy finder for Zapret2)",
+		"read": {
+			"ubus": {
+				"luci.ytbest": [ "status", "backups", "current", "report_partial" ],
+				"file": [ "read" ]
+			},
+			"file": {
+				"/etc/ytbest/check.last": [ "read" ],
+				"/etc/ytbest/check.base": [ "read" ],
+				"/etc/ytbest/check.hist": [ "read" ],
+				"/etc/ytbest/counts.tsv": [ "read" ],
+				"/etc/ytbest/last_cand.txt": [ "read" ],
+				"/etc/ytbest/last_report.txt": [ "read" ],
+				"/etc/ytbest/last_block.txt": [ "read" ],
+				"/etc/ytbest/last_blocktest.txt": [ "read" ],
+				"/etc/ytbest/partial_block.txt": [ "read" ],
+				"/etc/ytbest/apply.pre": [ "read" ],
+				"/etc/ytbest/apply.post": [ "read" ],
+				"/etc/ytbest/nodes.txt": [ "read" ],
+				"/etc/ytbest/nodes.class": [ "read" ],
+				"/etc/ytbest/recover.log": [ "read" ],
+				"/tmp/ytbest/run.log": [ "read" ],
+				"/tmp/ytbest/run.log.1": [ "read" ],
+				"/tmp/ytbest/first.log": [ "read" ]
+			},
+			"uci": [ "ytbest" ]
+		},
+		"write": {
+			"ubus": {
+				"luci.ytbest": [ "check_start", "fix_start", "blocktest_start", "apply_start", "undo_start", "nodes_start", "first_start", "helper_clean", "stop", "recover", "settings_applied", "cleanup_old" ]
+			},
+			"uci": [ "ytbest" ]
+		}
+	}
+}

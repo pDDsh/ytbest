@@ -1,0 +1,146 @@
+#!/bin/sh
+# rpcd-плагин luci.ytbest (ubus). Любой метод отвечает за доли секунды: долгие задачи только
+# запускаются фоном (ytbest ... -b), ход — в status. Параметры проверяются строго (case).
+# Таблицы и журнал LuCI читает сама через file.read (узкий ACL), здесь их нет.
+
+. /usr/share/libubox/jshn.sh
+
+YT=${YTBEST_BIN:-/usr/bin/ytbest}
+
+reply() {
+	# $1 ok(0/1) $2 текст
+	json_init
+	json_add_boolean ok "$1"
+	json_add_string msg "$2"
+	json_dump
+}
+
+run_job() {
+	# запуск фоновой задачи: вывод ytbest (одна-две строки) — в msg
+	OUT=$("$YT" "$@" 2>&1 | tail -n 5)
+	case "$OUT" in *"Запущено фоном"*) reply 1 "$OUT" ;; *) reply 0 "$OUT" ;; esac
+}
+
+case "$1" in
+list)
+	cat <<'EOF'
+{
+	"status": {},
+	"backups": {},
+	"current": {},
+	"report_partial": {},
+	"check_start": { "attempts": 20, "save": 0 },
+	"fix_start": { "sniff": 1 },
+	"blocktest_start": { "which": "last" },
+	"apply_start": { "which": "last" },
+	"undo_start": { "backup": "", "force": 0 },
+	"nodes_start": {},
+	"first_start": {},
+	"helper_clean": {},
+	"stop": {},
+	"recover": { "start": 0 },
+	"settings_applied": {},
+	"cleanup_old": {}
+}
+EOF
+	;;
+call)
+	read -r INPUT
+	[ -n "$INPUT" ] || INPUT='{}'
+	json_load "$INPUT" 2>/dev/null || json_load '{}'
+	case "$2" in
+	status)
+		S=$("$YT" status --json 2>/dev/null)
+		case "$S" in '{'*'}') echo "$S" ;; *) reply 0 "ytbest status --json не ответил" ;; esac
+		;;
+	backups)
+		TB=/tmp/ytbest/rpc.backups.$$; mkdir -p /tmp/ytbest
+		json_init
+		json_add_array backups
+		"$YT" backups 2>/dev/null | while IFS="$(printf '\t')" read -r N D R; do
+			echo "$N" | grep -qE '^zapret2\.[0-9]{8}-[0-9]{6}(\.(apply|undo|migrate))?$' || continue
+			printf '%s\t%s\t%s\n' "$N" "$D" "$R"
+		done > "$TB" 2>/dev/null
+		while IFS="$(printf '\t')" read -r N D R; do
+			json_add_object
+			json_add_string name "$N"
+			json_add_string date "$D"
+			json_add_string reason "$R"
+			json_close_object
+		done < "$TB"
+		rm -f "$TB"
+		json_close_array
+		json_dump
+		;;
+	current)
+		C=$("$YT" current 2>/dev/null)
+		json_init
+		json_add_string section "$(echo "$C" | sed -n '1s/^#section=//p' | tr -cd 'A-Za-z0-9_')"
+		json_add_string block "$(echo "$C" | sed '1d')"
+		json_dump
+		;;
+	report_partial)
+		json_init
+		json_add_string text "$("$YT" report partial 2>&1 | head -c 200000)"
+		json_dump
+		;;
+	check_start)
+		json_get_var A attempts; json_get_var SV save
+		case "$A" in 10|20|40) ;; *) reply 0 "attempts: 10, 20 или 40"; exit 0 ;; esac
+		case "$SV" in 1|true) run_job check -b -n "$A" --save ;; 0|false|'') run_job check -b -n "$A" ;; *) reply 0 "save: 0 или 1" ;; esac
+		;;
+	fix_start)
+		json_get_var SN sniff
+		case "$SN" in 1|true|'') run_job fix -b ;; 0|false) run_job fix -b -s ;; *) reply 0 "sniff: 0 или 1" ;; esac
+		;;
+	blocktest_start)
+		json_get_var W which
+		case "$W" in last|'') run_job blocktest -b ;; current) run_job blocktest -b -c ;; *) reply 0 "which: last или current" ;; esac
+		;;
+	apply_start)
+		json_get_var W which
+		case "$W" in
+			last|'') run_job apply -b ;;
+			partial) run_job apply -b /etc/ytbest/partial_block.txt ;;
+			*) reply 0 "which: last или partial" ;;
+		esac
+		;;
+	undo_start)
+		json_get_var B backup; json_get_var F force
+		case "$F" in 1|true) F=-y ;; 0|false|'') F="" ;; *) reply 0 "force: 0 или 1"; exit 0 ;; esac
+		if [ -z "$B" ]; then run_job undo -b $F
+		elif echo "$B" | grep -qE '^zapret2\.[0-9]{8}-[0-9]{6}(\.(apply|undo|migrate))?$'; then run_job undo -b -y "$B"
+		else reply 0 "backup: недопустимое имя копии"; fi
+		;;
+	nodes_start)
+		run_job nodes -b
+		;;
+	first_start)
+		run_job first -b
+		;;
+	helper_clean)
+		OUT=$("$YT" helper clean 2>&1 | tail -n 2)
+		case "$OUT" in *"удалён из памяти"*|*"на флеше"*) reply 1 "$OUT" ;; *) reply 0 "$OUT" ;; esac
+		;;
+	stop)
+		OUT=$("$YT" stop 2>&1 | tail -n 3); reply 1 "$OUT"
+		;;
+	recover)
+		json_get_var ST start
+		case "$ST" in 1|true) OUT=$("$YT" recover --start 2>&1 | tail -n 5) ;; *) OUT=$("$YT" recover 2>&1 | tail -n 5) ;; esac
+		reply 1 "$OUT"
+		;;
+	settings_applied)
+		OUT=$("$YT" _cron 2>&1 | tail -n 1); reply 1 "$OUT"
+		;;
+	cleanup_old)
+		OUT=$("$YT" cleanup-old 2>&1 | tail -n 3)
+		case "$OUT" in *"Удалены"*) reply 1 "$OUT" ;; *) reply 0 "$OUT" ;; esac
+		;;
+	*)
+		reply 0 "unknown method"
+		;;
+	esac
+	;;
+esac
+exit 0

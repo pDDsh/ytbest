@@ -6,7 +6,7 @@
 //
 // Вывод (по окончании): «соединений<TAB>хост<TAB>IP1,IP2» — по убыванию.
 // ClientHello браузеров с kyber занимает 2 TCP-сегмента — собираем по потоку.
-package main
+package ytsniff
 
 import (
 	"encoding/binary"
@@ -110,7 +110,8 @@ func parseSNI(b []byte) (string, bool, bool) {
 	return "", true, true
 }
 
-func main() {
+// Main — точка входа ytsniff (вызывается из ytbest-helper).
+func Main() {
 	ifs := flag.String("i", "br-lan,tailscale0", "интерфейсы через запятую (отсутствующие пропускаются)")
 	dur := flag.Int("t", 180, "сколько секунд слушать (1..1800)")
 	filt := flag.String("f", "googlevideo.com", "показывать только хосты, оканчивающиеся на это (пусто — все)")
