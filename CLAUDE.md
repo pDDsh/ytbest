@@ -123,7 +123,13 @@ sniffer on br-lan,tailscale0).
   `helper_clean`, status_json `helper` (disk|ram|none) + `mem_avail_kb`. Test knobs: YTB_HELPER_SRC, YTB_RELEASE,
   YTB_MEMINFO, YTB_HSUM. CI job `helpers` builds all GOARCHs once (`prepare.sh helpers` → dist/helpers), packages reuse
   it, release attaches `*.gz` + helpers.sha256. RAM download works only after a `v$VER` GitHub release exists.
-- Router install/test steps: `docs/install-1.4.md`. Not yet verified on the router.
+- Router install/test steps: `docs/install-1.4.md`.
+- Router 2026-11-21 13:00–14:55 MSK (release v1.4.0, ipk installed by hand via scp — the router itself cannot reach github.com:
+  ZeroBlock fake-IP 198.18.x, router-originated traffic not proxied → RAM helper download fails there; hint added). Verified:
+  migration from /root/ytbest, LuCI 4 tabs on real LuCI, check from LuCI (bg) = baseline, blocktest -c from LuCI 23/24
+  (blockcheck2 accepted), undo from LuCI to the migrate backup (uci -c export path OK, undo backup created), selftest,
+  watchdog on after install, cleanup-old freed 8.1 MB; flash free 20.5 → 21.9 MB. Not verified: apply, fix/first on the
+  router, apk on 25.12, RAM helper download (blocked here).
 - Never put the strings "ytbest.sh _" or "utlscurl" in your own shell command lines while running tests: tests
   `pkill -f '[y]tbest.sh _'` / `pkill -f '[u]tlscurl'` kill that shell.
 
