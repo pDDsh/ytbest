@@ -74,7 +74,7 @@ wait_done; grep -q '^state=done kind=check rc=0' "$YTB_RUN/status" && grep -q '�
 O=$(run check -b -n '5;id'); echo "$O" | grep -q 'Недопустимый аргумент' && ok "-b: argument filter" || bad "-b filter" "$O"
 
 # 5. apply -b (always -y), backups with reason, undo by name, undo -y on conflict
-reset
+reset; echo 100 > "$YTB_T/hardrate"   # deterministic before/after (random 40 % could trigger the auto-rollback)
 O=$(run apply -b "$YTB_T/block.txt"); wait_done
 grep -q "^config strategy 'ytbest'" "$YTB_T/zapret2" && grep -q '^state=done kind=apply rc=0' "$YTB_RUN/status" && ok "apply -b: block inserted" || bad "apply -b" "$(cat "$YTB_RUN/run.log")"
 [ -s "$YTB_BASE/apply.pre" ] && [ -s "$YTB_BASE/apply.post" ] && ok "apply: before/after measurements kept" || bad "apply pre/post"
@@ -173,7 +173,7 @@ O=$(run start); sleep 1; echo "$O" | grep -q 'Узлов нет — подбир
 run stop >/dev/null; sleep 1
 reset; rm -f "$YTB_BASE/nodes.txt" "$YTB_BASE/nodes.prev.txt"
 O=$(YTB_HOSTLIST=nosuch run first -b); echo "$O" | grep -q "нет ни одной стратегии со списком (hostlist) 'nosuch'" && [ ! -f "$YTB_RUN/first.pid" ] && ok "first: refused without YouTube section" || bad "first no section" "$O"
-O=$(run first -b -t 30); echo "$O" | grep -q 'Запущено фоном' && ok "first -b: started" || bad "first start" "$O"
+echo 100 > "$YTB_T/hardrate"; O=$(run first -b -t 30); echo "$O" | grep -q 'Запущено фоном' && ok "first -b: started" || bad "first start" "$O"
 O=$(run first -b); echo "$O" | grep -q 'уже идёт' && ok "first: second start refused" || bad "first twice" "$O"
 first_done; F=$(cat "$YTB_RUN/first.state")
 echo "$F" | grep -q '^step=9 result=ok' && grep -q "^config strategy 'ytbest'" "$YTB_T/zapret2" && [ -s "$YTB_BASE/check.base" ] && pgrep -x nfqws2 >/dev/null \
