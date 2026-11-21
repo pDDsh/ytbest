@@ -88,8 +88,27 @@ sniffer on br-lan,tailscale0).
 - Data on router: /root/ytbest/{candidates*.txt,nodes.txt,nodes.prev.txt,last_report.txt,
   last_block.txt,check.base,check.last,apply.state,apply.after,backup/}. Runtime: /tmp/ytbest.
 
+## 1.4 packaging + LuCI (branch claude/project-thread-6etri6, PR #2)
+- Layout: packaged when script is `/usr/bin/ytbest` (or YTB_PKG=1): data `/etc/ytbest` (700/600), helpers
+  `/usr/libexec/ytbest/{ytbest-helper,utlscurl,ytsniff}`, defaults `/usr/share/ytbest/candidates*.txt` (own copy in
+  `$BASE` wins), settings `/etc/config/ytbest` read by awk `cfg()` (YTB_YCONF; YTB_* env wins). Manual 1.3 install unchanged.
+- New: `-b` background for check/fix/apply/undo/nodes/blocktest (`bg_start` takes lock, `_bg` child takes it over,
+  status `state=done kind=… rc=…`; fix/blocktest in bg write their own output to `$RUN/job.log`), `status --json`
+  (flat, printf + jesc, no jshn), `backups`, `undo [-y] [NAME]`, `current`, `recover [--start]`, `cleanup-old [--all]`,
+  `_migrate` (postinst), `_prerm`, `_cron [off]` (init start/reload/stop). Backups `zapret2.YYYYMMDD-HHMMSS.<apply|undo|migrate>`
+  (BK_RE), undo also backs up. check.last header gets ` v=VERDICT fmt=2`; check.hist (20); apply.state `FMT=2`;
+  counts.tsv/last_cand.txt/nodes.class/apply.pre/apply.post saved for LuCI; run.log rotated to run.log.1 per job.
+- Packages in `openwrt/` (feed dir): `ytbest` (all), `ytbest-helper` (prebuilt Go per GOARCH via `openwrt/prepare.sh`,
+  STRIP disabled), `luci-app-ytbest` (plain Makefile, EXTRA_DEPENDS luci-base, rpcd). rpcd plugin
+  `/usr/libexec/rpcd/luci.ytbest` (sh+jshn, strict params, only starts jobs); ACL file.read on listed files only.
+  JS: `resources/ytbest/common.js` (rpc, banners, next step, progress, poll 3 s) + views overview/search/block/settings.
+- Go: single module `src/helper` (packages utlscurl, ytsniff; cmd/ytbest-helper dispatches by argv[0] or subcommand).
+- CI `.github/workflows/build.yml`: tests + SDK (openwrt/sdk docker, 24.10.8 ipk ×5 arches, 25.12.6 apk experimental).
+- Router install/test steps: `docs/install-1.4.md`. Not yet verified on the router.
+- Never put the string "ytbest.sh _" in your own shell command lines: tests `pkill -f '[y]tbest.sh _'` kill that shell.
+
 ## Testing
-`sh tests/mock/smoke.sh` and `sh tests/mock/edge13.sh` (44 PASS/FAIL cases for 1.3) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
+`sh tests/mock/smoke.sh`, `sh tests/mock/edge13.sh` (44 cases, 1.3), `sh tests/mock/edge14.sh` (56, 1.4), `sh tests/mock/rpcd.sh` (16, needs jshn from libubox) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
 Knobs in `tests/mock/env.sh`. For `fix` tests: `. tests/mock/env.sh; busybox sh $S fix -s` then poll
 `$S status`; `MOCK_HARSH=1|2|3` changes mock blockcheck2 pass rates (3 forces the extra pool).
 Mock utlscurl knobs: `MOCK_CUT` (% of site fetches cut at 14 KB), `MOCK_OLD=1` (1.2 utlscurl), `MOCK_IMG` (image size).
