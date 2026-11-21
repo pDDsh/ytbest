@@ -128,7 +128,7 @@ sniffer on br-lan,tailscale0).
   `pkill -f '[y]tbest.sh _'` / `pkill -f '[u]tlscurl'` kill that shell.
 
 ## Testing
-`sh tests/mock/smoke.sh`, `sh tests/mock/edge13.sh` (44 cases, 1.3), `sh tests/mock/edge14.sh` (78, 1.4), `sh tests/mock/rpcd.sh` (18, needs jshn from libubox) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
+`sh tests/mock/smoke.sh`, `sh tests/mock/edge13.sh` (44 cases, 1.3), `sh tests/mock/edge14.sh` (79, 1.4), `sh tests/mock/rpcd.sh` (18, needs jshn from libubox) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
 Knobs in `tests/mock/env.sh`. For `fix` tests: `. tests/mock/env.sh; busybox sh $S fix -s` then poll
 `$S status`; `MOCK_HARSH=1|2|3` changes mock blockcheck2 pass rates (3 forces the extra pool).
 Mock utlscurl knobs: `MOCK_CUT` (% of site fetches cut at 14 KB), `MOCK_OLD=1` (1.2 utlscurl), `MOCK_IMG` (image size).

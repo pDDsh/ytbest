@@ -1947,15 +1947,15 @@ do_migrate() {
 		case "$f" in candidates*) cmp -s "$O/$f" "$SHARE/$f" && continue ;; esac   # такой же, как в пакете
 		if [ -e "$BASE/$f" ]; then
 			cmp -s "$O/$f" "$BASE/$f" && continue
-			mkdir -p "$MB"; cp "$O/$f" "$MB/$f"; NK=$((NK + 1))   # в /etc/ytbest уже свой — старый в migrate-…
-		else cp "$O/$f" "$BASE/$f" && NC=$((NC + 1)); fi
+			mkdir -p "$MB"; cp -p "$O/$f" "$MB/$f"; NK=$((NK + 1))   # в /etc/ytbest уже свой — старый в migrate-…
+		else cp -p "$O/$f" "$BASE/$f" && NC=$((NC + 1)); fi
 	done
 	for b in "$O"/backup/zapret2.*; do
 		[ -f "$b" ] || continue
 		n=${b##*/}; echo "$n" | grep -qE "$BK_RE" || continue
-		[ -e "$BASE/backup/$n" ] || { cp "$b" "$BASE/backup/$n" && NC=$((NC + 1)); }
+		[ -e "$BASE/backup/$n" ] || { cp -p "$b" "$BASE/backup/$n" && NC=$((NC + 1)); }
 	done
-	for d in partial partial.prev; do [ -d "$O/$d" ] && [ ! -e "$BASE/$d" ] && cp -r "$O/$d" "$BASE/$d" && NC=$((NC + 1)); done
+	for d in partial partial.prev; do [ -d "$O/$d" ] && [ ! -e "$BASE/$d" ] && cp -rp "$O/$d" "$BASE/$d" && NC=$((NC + 1)); done
 	# apply.state 1.2/1.3 указывает на копию в /root/ytbest/backup — переписываем на новое место
 	if [ -f "$BASE/apply.state" ]; then
 		sed -e "s#^BK='\{0,1\}$O/backup/#BK=$BASE/backup/#" -e "/^BK=/s/'\$//" "$BASE/apply.state" > "$BASE/apply.state.tmp" && mv -f "$BASE/apply.state.tmp" "$BASE/apply.state"
