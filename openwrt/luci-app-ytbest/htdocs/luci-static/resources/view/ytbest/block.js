@@ -106,6 +106,10 @@ return view.extend({
 				nodata: [ 'ytb-unk', _('нет данных по новому') ], current: [ 'ytb-unk', _('проверялся только текущий') ] }[st.blocktest_verdict];
 			out.push(E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Проверка блока целиком (%s)').format(yc.dmhm(st.blocktest_epoch))),
+				E('div', { 'class': 'ytb-btns', style: 'margin:6px 0;font-size:15px' }, (d.bt.match(/^(новый блок|текущий)[^:]*: \d+\/\d+ \(\d+ %\)/mg) || []).map(function(l) {
+					var m = l.match(/^(новый блок|текущий)[^:]*: (\d+)\/(\d+) \((\d+) %\)/), p = +m[4];
+					return yc.pill(p >= 80 ? 'ytb-ok' : p >= 50 ? 'ytb-weak' : 'ytb-bad', _('%s: %s из %s соединений (%s %%)').format(m[1] == 'текущий' ? _('текущий блок') : _('новый блок'), m[2], m[3], m[4]));
+				})),
 				E('p', {}, [ _('blockcheck2 принял блок одной строкой: '), accepted ? yc.pill('ytb-ok', _('да')) : yc.pill('ytb-bad', _('нет')), ' ', v ? yc.pill(v[0], v[1]) : '' ]),
 				E('details', {}, [ E('summary', {}, _('Подробно')), E('div', { 'class': 'ytb-pre' }, d.bt) ])
 			]));
