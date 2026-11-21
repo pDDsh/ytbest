@@ -14,14 +14,12 @@
 package utlscurl
 
 import (
-	"bufio"
 	"context"
 	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -29,7 +27,6 @@ import (
 	"time"
 
 	utls "github.com/refraction-networking/utls"
-	"golang.org/x/net/http2"
 )
 
 const realCurl = "/usr/bin/curl"
@@ -289,46 +286,17 @@ func Main() {
 		fail(o, 60, "certificate does not match "+dom, start)
 	}
 
-	method := http.MethodGet
-	if o.head {
-		method = http.MethodHead
-	}
-	req, _ := http.NewRequest(method, "https://"+dom+path, nil)
-	if o.ua != "" {
-		req.Header.Set("User-Agent", o.ua)
-	}
-	req.Header.Set("Accept", "*/*")
-
-	var resp *http.Response
+	r := req{head: o.head, host: dom, path: path, ua: o.ua}
+	var err2 error
 	if st.NegotiatedProtocol == "h2" {
-		tr := &http2.Transport{}
-		cc, err := tr.NewClientConn(uc)
-		if err != nil {
-			code, msg := classify(err, deadline)
-			fail(o, code, msg, start)
-		}
-		resp, err = cc.RoundTrip(req)
-		if err != nil {
-			code, msg := classify(err, deadline)
-			fail(o, code, msg, start)
-		}
+		httpCode, err2 = fetchH2(uc, r)
 	} else {
-		if err := req.Write(uc); err != nil {
-			code, msg := classify(err, deadline)
-			fail(o, code, msg, start)
-		}
-		resp, err = http.ReadResponse(bufio.NewReader(uc), req)
-		if err != nil {
-			code, msg := classify(err, deadline)
-			fail(o, code, msg, start)
-		}
+		httpCode, err2 = fetchH1(uc, r)
 	}
-	httpCode = resp.StatusCode
-	if _, err := io.Copy(countWriter{}, io.LimitReader(resp.Body, maxBody)); err != nil {
-		code, msg := classify(err, deadline)
+	if err2 != nil {
+		code, msg := classify(err2, deadline)
 		fail(o, code, msg, start)
 	}
-	resp.Body.Close()
 	writeOut(o, start)
 	os.Exit(0)
 }

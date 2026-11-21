@@ -30,8 +30,8 @@ jobs:
           cd /tmp/libubox && cmake -DBUILD_LUA=OFF -DBUILD_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=/usr . >/dev/null && make -j"$(nproc)" >/dev/null
           sudo make install >/dev/null && sudo ldconfig
           sudo mkdir -p /usr/share/libubox && sudo cp sh/jshn.sh /usr/share/libubox/
-      - name: Go vet + build helper
-        run: cd src/helper && go vet ./... && go build ./...
+      - name: Go vet + build + test helper (HTTP/1.1 и HTTP/2 против net/http)
+        run: cd src/helper && go vet ./... && go build ./... && go test ./...
       - name: LuCI JS syntax, JSON
         run: |
           for f in openwrt/luci-app-ytbest/htdocs/luci-static/resources/ytbest/*.js openwrt/luci-app-ytbest/htdocs/luci-static/resources/view/ytbest/*.js; do

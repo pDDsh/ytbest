@@ -103,6 +103,10 @@ sniffer on br-lan,tailscale0).
   `/usr/libexec/rpcd/luci.ytbest` (sh+jshn, strict params, only starts jobs); ACL file.read on listed files only.
   JS: `resources/ytbest/common.js` (rpc, banners, next step, progress, poll 3 s) + views overview/search/block/settings.
 - Go: single module `src/helper` (packages utlscurl, ytsniff; cmd/ytbest-helper dispatches by argv[0] or subcommand).
+  Size: utlscurl has its own minimal HTTP/1.1 + HTTP/2 client (`utlscurl/fetch.go`, unit-tested against net/http in
+  `fetch_test.go`, `go test` in CI) instead of net/http+x/net/http2; build `-gcflags=all=-l`. arm64 6.49 → 5.18 MB
+  (~2.3 MB on flash with per-4K zlib estimate). utls itself still imports net/http and klauspost/brotli — no further
+  cut without forking utls. HTTP/2 against real Google servers not testable from the cloud (proxy forces HTTP/1.1).
 - CI `.github/workflows/build.yml`: tests + SDK (openwrt/sdk docker, 24.10.8 ipk ×5 arches, 25.12.6 apk experimental).
 - `ytbest first [-t SEC] [-b]` (first launch, for sharing with other users): detached driver `_first` (pid `$RUN/first.pid`,
   state `$RUN/first.state` `step=1|2|9 result=run|ok|fail|stop started= msg=…`, log `$RUN/first.log`; holds no lock, each step
