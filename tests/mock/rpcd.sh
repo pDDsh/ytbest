@@ -17,6 +17,7 @@ wait_done() { i=0; while [ $i -lt 120 ]; do grep -q '^state=\(done\|stopped\|fai
 pkill -f '[y]tbest.sh _' 2>/dev/null
 cp "$YTB_T/zapret2.orig" "$YTB_T/zapret2"; rm -rf "$YTB_RUN"/status "$YTB_RUN"/lock.d "$YTB_BASE"/backup "$YTB_BASE"/apply.* "$YTB_BASE"/check.*
 cp "$YTB_T/block.txt" "$YTB_BASE/last_block.txt"   # self-contained: do not rely on state left by other suites
+printf 'rr1---sn-soft1.googlevideo.com\nrr1---sn-ixh7yn7e.googlevideo.com\n' > "$YTB_BASE/nodes.txt"
 pgrep -x nfqws2 >/dev/null || "$YTB_INIT" start; sleep 0.5
 
 busybox sh "$PL" list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if "check_start" in d and "status" in d else 1)' && ok "list: valid JSON" || bad "list"
@@ -35,6 +36,8 @@ O=$(call undo_start '{"backup":"","force":1}'); [ "$(printf "%s\n" "$O" | J ok)"
 O=$(call report_partial); printf "%s\n" "$O" | J text | grep -q 'Оборванного подбора нет' && ok "report_partial: text" || bad "report_partial" "$O"
 O=$(call settings_applied); [ "$(printf "%s\n" "$O" | J ok)" = True ] && ok "settings_applied" || bad "settings_applied" "$O"
 O=$(call recover '{"start":0}'); [ "$(printf "%s\n" "$O" | J ok)" = True ] && ok "recover" || bad "recover" "$O"
+O=$(call first_start); [ "$(printf "%s\n" "$O" | J ok)" = True ] && sleep 3 && [ "$(call status | J first_running)" = True ] && call stop >/dev/null && sleep 1 && [ "$(call status | J first_running)" = False ] \
+	&& ok "first_start: started, stop ends it" || bad "first_start" "$O"
 O=$(call nosuch); [ "$(printf "%s\n" "$O" | J ok)" = False ] && ok "unknown method" || bad "unknown" "$O"
 echo "---- $PASS passed, $FAIL failed"
 [ $FAIL = 0 ]

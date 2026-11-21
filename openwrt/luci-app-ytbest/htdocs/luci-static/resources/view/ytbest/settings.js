@@ -44,6 +44,8 @@ return view.extend({
 		o.validate = function(id, v) { return /^[A-Za-z0-9_.\- ]+$/.test(v || '') ? true : _('Только имена интерфейсов через пробел'); };
 		o = s.option(form.Value, 'sniff_seconds', _('Сколько слушать при поиске узлов, с'));
 		o.datatype = 'range(30,900)'; o.default = '120';
+		o = s.option(form.Flag, 'wide_pool', _('Широкий набор кандидатов'), _('Если основные кандидаты слабые (< 50 %), проверять ещё и приёмы для других провайдеров (TTL, badsum, hostfakesplit…). Подбор дольше. «Первый запуск» берёт его всегда.'));
+		o.default = '0'; o.rmempty = false;
 		o = s.option(form.Flag, 'watchdog', _('Сторож'), _('Раз в 5 минут (cron): если подбор оборвался аварийно и Zapret2 остался выключен — запустить его.'));
 		o.default = '1'; o.rmempty = false;
 

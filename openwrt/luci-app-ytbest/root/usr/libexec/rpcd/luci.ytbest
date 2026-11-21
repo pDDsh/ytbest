@@ -35,6 +35,7 @@ list)
 	"apply_start": { "which": "last" },
 	"undo_start": { "backup": "", "force": 0 },
 	"nodes_start": {},
+	"first_start": {},
 	"stop": {},
 	"recover": { "start": 0 },
 	"settings_applied": {},
@@ -112,6 +113,9 @@ call)
 		;;
 	nodes_start)
 		run_job nodes -b
+		;;
+	first_start)
+		run_job first -b
 		;;
 	stop)
 		OUT=$("$YT" stop 2>&1 | tail -n 3); reply 1 "$OUT"

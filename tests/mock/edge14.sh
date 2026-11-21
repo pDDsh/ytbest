@@ -11,7 +11,7 @@ reset() {
 	cp "$YTB_T/zapret2.orig" "$YTB_T/zapret2"; rm -rf "$YTB_T/run"/* "$YTB_T/run"/.[!.]* "$YTB_BASE"/backup "$YTB_BASE"/apply.* "$YTB_BASE"/check.* "$YTB_BASE"/recover.log "$YTB_BASE"/last_* "$YTB_BASE"/partial* "$YTB_BASE"/counts.tsv "$YTB_BASE"/nodes.class
 	rm -f "$YTB_T/hardrate" "$YTB_T/okrate" "$YTB_T/failstart" "$YTB_T/init.log"
 	printf 'rr1---sn-soft1.googlevideo.com\nrr1---sn-ixh7yn7e.googlevideo.com\n' > "$YTB_BASE/nodes.txt"
-	cp candidates.txt candidates.extra.txt "$YTB_BASE/"
+	cp candidates.txt candidates.extra.txt candidates.wide.txt "$YTB_BASE/"
 	pgrep -x nfqws2 >/dev/null || "$YTB_INIT" start; sleep 0.5
 }
 wait_done() { i=0; while [ $i -lt 240 ]; do grep -q '^state=\(done\|stopped\|failed\)' "$YTB_RUN/status" 2>/dev/null && [ ! -d "$YTB_RUN/lock.d" ] && { sleep 1; return 0; }; sleep 1; i=$((i + 1)); done; return 1; }
@@ -165,6 +165,29 @@ O=$(pk cleanup-old); [ ! -f "$P/old/utlscurl" ] && [ ! -f "$P/old/ytbest.sh" ] &
 O=$(pk cleanup-old --all); [ ! -d "$P/old" ] && ok "cleanup-old --all" || bad "cleanup-old --all" "$O"
 rm -f "$P/old/MOVED"; mkdir -p "$P/old"; O=$(pk cleanup-old); echo "$O" | grep -q 'ещё не перенесены' && ok "cleanup-old: refused before migration" || bad "cleanup-old early" "$O"
 O=$(run cleanup-old); echo "$O" | grep -q 'только для установки пакетом' && ok "cleanup-old: refused for manual install" || bad "cleanup-old manual" "$O"
+
+# 9. first launch (ytbest first) and start without nodes
+first_done() { i=0; while [ $i -lt 600 ]; do [ -f "$YTB_RUN/first.pid" ] && kill -0 "$(cat "$YTB_RUN/first.pid")" 2>/dev/null || return 0; sleep 2; i=$((i + 2)); done; return 1; }
+reset; rm -f "$YTB_BASE/nodes.txt" "$YTB_BASE/nodes.prev.txt"
+O=$(run start); sleep 1; echo "$O" | grep -q 'Узлов нет — подбираю для сайта www.youtube.com' && grep -q 'www.youtube.com' "$YTB_RUN/run.log" && ok "start: no nodes -> site www.youtube.com" || bad "start no nodes" "$O"
+run stop >/dev/null; sleep 1
+reset; rm -f "$YTB_BASE/nodes.txt" "$YTB_BASE/nodes.prev.txt"
+O=$(YTB_HOSTLIST=nosuch run first -b); echo "$O" | grep -q "нет ни одной стратегии со списком (hostlist) 'nosuch'" && [ ! -f "$YTB_RUN/first.pid" ] && ok "first: refused without YouTube section" || bad "first no section" "$O"
+O=$(run first -b -t 30); echo "$O" | grep -q 'Запущено фоном' && ok "first -b: started" || bad "first start" "$O"
+O=$(run first -b); echo "$O" | grep -q 'уже идёт' && ok "first: second start refused" || bad "first twice" "$O"
+first_done; F=$(cat "$YTB_RUN/first.state")
+echo "$F" | grep -q '^step=9 result=ok' && grep -q "^config strategy 'ytbest'" "$YTB_T/zapret2" && [ -s "$YTB_BASE/check.base" ] && pgrep -x nfqws2 >/dev/null \
+	&& ok "first: both steps, block applied, baseline saved, zapret2 running" || bad "first run" "$F
+$(tail -25 "$YTB_RUN/first.log")"
+grep -q 'Шаг 2 из 2: ВКЛЮЧИТЕ СЕЙЧАС ВИДЕО' "$YTB_RUN/first.log" && grep -q 'Широкий набор кандидатов' "$YTB_RUN/first.log" && ok "first: step 2 asks for video, wide pool used" || bad "first log" "$(cat "$YTB_RUN/first.log")"
+grep -q 'fix: предпроверка узлов: www.youtube.com' "$YTB_RUN/run.log.1" "$YTB_RUN/run.log" 2>/dev/null && ok "first: step 1 targets the site" || bad "first site" "$(cat "$YTB_RUN/run.log.1")"
+J2=$(run status --json); [ "$(echo "$J2" | J first_step)" = 9 ] && [ "$(echo "$J2" | J first_result)" = ok ] && [ "$(echo "$J2" | J first_running)" = False ] && ok "status --json: first_* fields" || bad "first json" "$J2"
+run status | grep -q '^Первый запуск: Готово' && ok "status: first result line" || bad "first status" "$(run status)"
+reset; rm -f "$YTB_BASE/nodes.txt" "$YTB_BASE/nodes.prev.txt"
+run first -b >/dev/null; sleep 6; O=$(run stop); sleep 1
+echo "$O" | grep -q 'Первый запуск остановлен' && grep -q '^step=9 result=stop' "$YTB_RUN/first.state" && [ ! -f "$YTB_RUN/first.pid" ] && pgrep -x nfqws2 >/dev/null && ! pgrep -f '[y]tbest.sh _fix' >/dev/null \
+	&& ok "first: stop kills driver and job, zapret2 back" || bad "first stop" "$O
+$(cat "$YTB_RUN/first.state")"
 
 pkill -f '[u]tlscurl' 2>/dev/null
 echo "---- $PASS passed, $FAIL failed"

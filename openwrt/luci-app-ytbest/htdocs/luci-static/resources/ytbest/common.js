@@ -28,6 +28,7 @@ var callStop = rpc.declare({ object: 'luci.ytbest', method: 'stop' });
 var callRecover = rpc.declare({ object: 'luci.ytbest', method: 'recover', params: [ 'start' ] });
 var callSettings = rpc.declare({ object: 'luci.ytbest', method: 'settings_applied' });
 var callCleanup = rpc.declare({ object: 'luci.ytbest', method: 'cleanup_old' });
+var callFirst = rpc.declare({ object: 'luci.ytbest', method: 'first_start' });
 
 var CSS = [
 	'.ytb-banner{border-radius:6px;padding:12px 16px;margin:0 0 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}',
@@ -169,12 +170,18 @@ var Common = baseclass.extend({
 	hm: hm, dmhm: dmhm, shortHost: shortHost, isGv: isGv, snOf: snOf, baseFor: baseFor,
 	callStatus: callStatus, callBackups: callBackups, callCurrent: callCurrent, callPartial: callPartial,
 	callCheck: callCheck, callFix: callFix, callBlocktest: callBlocktest, callApply: callApply, callUndo: callUndo,
-	callNodes: callNodes, callStop: callStop, callRecover: callRecover, callSettings: callSettings, callCleanup: callCleanup,
+	callNodes: callNodes, callStop: callStop, callRecover: callRecover, callSettings: callSettings, callCleanup: callCleanup, callFirst: callFirst,
 	notify: notify, fail: fail,
 
 	css: injectCSS,
 
-	busy: function(st) { return !!(st && (st.running || st.busy_other)); },
+	busy: function(st) { return !!(st && (st.running || st.busy_other || st.first_running)); },
+
+	/* первый запуск: подтверждение и старт */
+	startFirst: function(view) {
+		var self = this;
+		return self.confirm(_('Первый запуск'), _('Два шага, ~40 мин. Шаг 1: блок для сайта www.youtube.com (работает, даже если YouTube не открывается совсем) и вставка в Zapret2. Шаг 2: когда на этой странице появится жёлтая плашка — включите видео YouTube на ПК или телефоне на 2 минуты; затем подбор под узлы видео и вставка. Почти всё это время Zapret2 выключен.'), _('Начать'), 'cbi-button-action', function() { self.act(callFirst(), view); });
+	},
 
 	/* запуск действия: rpc -> уведомление -> обновить страницу */
 	act: function(p, view) {
@@ -224,6 +231,18 @@ var Common = baseclass.extend({
 				E('div', { 'class': 'ytb-btns' }, btns)
 			]));
 		}
+		if (st.first_running) {
+			var ask = st.first_step == 2 && /ВКЛЮЧИТЕ/.test(st.first_msg || '');
+			out.push(E('div', { 'class': 'ytb-banner ' + (ask ? 'ytb-yellow' : 'ytb-blue') }, [
+				E('div', {}, [ E('div', { 'class': 'ytb-kicker' }, _('Первый запуск')), E('div', { 'class': 'ytb-title' }, st.first_msg || '') ]),
+				E('button', { 'class': 'btn cbi-button-negative', click: ui.createHandlerFn(view, function() { return self.act(callStop(), view); }) }, _('Остановить'))
+			]));
+		} else if (st.first_step == 9 && st.first_result != 'ok' && st.now - st.first_epoch < 86400) {
+			out.push(E('div', { 'class': 'ytb-banner ytb-yellow' }, [
+				E('div', {}, [ E('div', { 'class': 'ytb-kicker' }, _('Первый запуск')), E('div', { 'class': 'ytb-title' }, st.first_msg || '') ]),
+				E('button', { 'class': 'btn', disabled: self.busy(st) ? '' : null, click: ui.createHandlerFn(view, function() { return self.startFirst(view); }) }, _('Запустить заново'))
+			]));
+		}
 		if (st.busy_other) {
 			var who = { bcw: 'bcw (blockcheckw)', tspu: 'TSPU test', blockcheck: 'blockcheck2' }[st.busy_other] || st.busy_other;
 			out.push(E('div', { 'class': 'ytb-banner ytb-grey' }, _('Сейчас работает %s — запуск проверок и подбора недоступен.').format(who)));
@@ -245,7 +264,9 @@ var Common = baseclass.extend({
 
 	/* вычисление «следующего шага» (дизайн 2.2) */
 	nextStep: function(st) {
-		if (!st || st.running || st.state === undefined) return null;
+		if (!st || st.running || st.first_running || st.state === undefined) return null;
+		if (!st.has_base && !st.apply_epoch && !st.block_epoch && !st.first_step)
+			return { kind: 'first', title: _('Первый запуск: настроить с нуля'), text: _('ytbest сам подберёт и вставит блок для YouTube: сначала для сайта, потом под узлы видео. Работает, даже если YouTube сейчас не открывается совсем. ~40 мин, Zapret2 почти всё время выключен.'), label: _('Первый запуск · ~40 мин') };
 		var bad = [ 'bad', 'cut', 'site' ].indexOf(st.last_check_verdict) >= 0;
 		if (!st.has_base)
 			return { kind: 'check_save', title: _('Сохраните эталон «всё работает»'), text: _('Когда YouTube работает хорошо — проверьте и запомните результат: дальше будет с чем сравнивать. ~1 мин, Zapret2 не выключается.'), label: _('Проверить и сохранить эталон') };
@@ -263,6 +284,7 @@ var Common = baseclass.extend({
 	runStep: function(step, view) {
 		var self = this;
 		switch (step.kind) {
+		case 'first': return self.startFirst(view);
 		case 'check_save': return self.act(callCheck(20, 1), view);
 		case 'check': return self.act(callCheck(20, 0), view);
 		case 'fix': return self.confirm(_('Подобрать блок'), _('Zapret2 будет выключен ~20–25 мин: YouTube и Discord в доме не работают. Первые 2 минуты включите видео на ПК или айфоне — так находятся узлы.'), _('Подобрать'), 'cbi-button-action', function() { self.act(callFix(1), view); });

@@ -61,7 +61,9 @@ return view.extend({
 						yc.act(yc.callFix(sniff.checked ? 1 : 0), self);
 					});
 				}) }, _('Подобрать · ~25 мин'))
-			])
+			]),
+			E('p', { 'class': 'ytb-muted', style: 'margin-top:1em' }, _('YouTube не открывается совсем или ytbest на этом роутере впервые? «Первый запуск» сделает всё сам: блок для сайта, затем узлы видео, вставка и эталон. ~40 мин, плюс широкий набор кандидатов для другого провайдера.')),
+			E('div', { 'class': 'ytb-btns' }, E('button', { 'class': 'btn', disabled: yc.busy(st) ? '' : null, click: ui.createHandlerFn(this, function() { return yc.startFirst(self); }) }, _('Первый запуск · ~40 мин')))
 		]);
 
 		var rep = [];

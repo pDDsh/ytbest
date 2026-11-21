@@ -39,12 +39,13 @@ ytbest selftest
 | Команда | Что делает |
 |---|---|
 | `ytbest selftest` | проверка установки |
+| `ytbest first [-t сек] [-b]` | 1.4: **первый запуск с нуля** (~40 мин), даже если YouTube не открывается совсем: шаг 1 — блок для сайта www.youtube.com и вставка; шаг 2 — по просьбе включить видео, подбор под узлы видео, вставка, эталон. Плюс широкий набор кандидатов (`candidates.wide.txt`) для другого провайдера |
 | `ytbest check [-n 10] [--save]` | ~30 с, при работающем Zapret2: соединения с отпечатком браузера к www.youtube.com, i.ytimg.com и узлам; сравнение с эталоном по каждому адресу. `--save` — записать эталон (`check -n 20 --save` точнее) |
 | `ytbest fix [-s] [-t сек]` | аварийный подбор 15–20 мин: прослушка узлов (смотрите YouTube), предпроверка, кандидаты, перепроверка лидеров, лесенка, блок целиком против текущего |
 | `ytbest status` / `report` / `block` / `stop` | ход / отчёт / готовый блок / остановить (Zapret2 вернётся) |
 | `ytbest apply [-y] [-n] [файл]` | вставить блок в `/etc/config/zapret2`: копия, секция `ytbest`, старые YouTube-секции выключаются, замер до/после, автооткат |
 | `ytbest undo` | вернуть конфиг как был до `apply` |
-| `ytbest nodes [сек]`, `auto`, `start` | найти узлы; полный подбор (старый режим, ~25 мин) |
+| `ytbest nodes [сек]`, `auto`, `start` | найти узлы; полный подбор (старый режим, ~25 мин). `start` без узлов подбирает для сайта www.youtube.com |
 | `ytbest blocktest [-r 8] [-c] [файл]` | 1.3: только «блок целиком одной строкой» (~3–5 мин, Zapret2 выключен): новый блок против текущего; итог `ytbest report blk` |
 | `ytbest watchdog on\|off` | 1.3: сторож в cron — поднимет Zapret2, если подбор оборвался аварийно (kill -9, нехватка памяти) |
 
@@ -85,7 +86,7 @@ ln -s ytbest-helper ../../dist/utlscurl; ln -s ytbest-helper ../../dist/ytsniff
 ```sh
 sh tests/mock/smoke.sh      # базовый сценарий
 sh tests/mock/edge13.sh     # 1.3: обрыв потока, замок, восстановление, apply.state, fix, blocktest (44 проверки)
-sh tests/mock/edge14.sh     # 1.4: пакетная раскладка, uci, фоновые задачи, status --json, перенос, prerm (56)
+sh tests/mock/edge14.sh     # 1.4: пакетная раскладка, uci, фоновые задачи, status --json, перенос, prerm, first (66)
 sh tests/mock/rpcd.sh       # rpcd-плагин luci.ytbest (нужен jshn из libubox; без него — SKIP)
 ```
 

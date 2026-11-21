@@ -66,6 +66,7 @@ C_IFS=$(cfg main sniff_ifaces 'br-lan tailscale0' | tr -cd 'A-Za-z0-9_. -' | tr 
 C_SECT=$(cfg main zapret_section '' | tr -cd 'A-Za-z0-9_')
 C_HL=$(cfg main hostlist list_hosts_youtube | tr -cd 'A-Za-z0-9_.-')
 C_IMG=$(cfg main img_url '')
+C_WIDE=$(cfg main wide_pool 0); [ "$C_WIDE" = 1 ] || C_WIDE=0
 case "$C_IMG" in https://*) ;; *) C_IMG="" ;; esac
 [ -n "$C_IMG" ] && [ -z "$YTB_IMG_URL" ] && YTB_IMG_URL=$C_IMG
 
@@ -76,6 +77,7 @@ mkdir -p "$RUN" && chmod 700 "$RUN" 2>/dev/null
 cand_src() { if [ -s "$BASE/$1" ]; then echo "$BASE/$1"; elif [ -s "$SHARE/$1" ]; then echo "$SHARE/$1"; else echo "$BASE/$1"; fi; }
 CANDF=$(cand_src candidates.txt)
 CANDX=$(cand_src candidates.extra.txt)
+CANDW=$(cand_src candidates.wide.txt)   # 1.4: широкий набор (незнакомый провайдер)
 
 # run.log: каждая задача начинает новый, прошлый — run.log.1 (оба меньше 256 КБ — лимит file.read rpcd)
 rotate_log() {
@@ -180,6 +182,9 @@ ytbest $VER — подбор блока circular для YouTube (Zapret2)
   ytbest report partial  — если подбор оборвался (зависание, перезагрузка): блок из уже проверенного
 1.4 (пакет .ipk, LuCI «Службы → YouTube (ytbest)»):
   -b у check / fix / apply / undo / nodes / blocktest — запустить фоном и сразу вернуться (ход: status)
+  ytbest first [-t сек] [-b] — первый запуск с нуля (~40 мин): шаг 1 — блок для сайта www.youtube.com
+                           и вставка; шаг 2 — по просьбе включить видео, подбор под узлы видео, вставка, эталон.
+                           Работает, даже если YouTube не открывается совсем. Плюс широкий набор кандидатов.
   ytbest status --json   — состояние одной строкой JSON (для LuCI)
   ytbest undo [-y] [ИМЯ] — откат к копии ИМЯ из ytbest backups (без имени — к копии до apply)
   ytbest backups         — резервные копии конфига Zapret2: имя, дата, причина
@@ -272,7 +277,12 @@ do_start() {
 
 	NODES="$*"
 	[ -z "$NODES" ] && [ -s "$BASE/nodes.txt" ] && NODES=$(tr -d '\r' < "$BASE/nodes.txt" | grep -vE '^[[:space:]]*(#|$)' | tr '\n' ' ')
-	[ -n "$NODES" ] || { echo "Нет узлов: укажите аргументами или в $BASE/nodes.txt"; exit 1; }
+	if [ -z "$NODES" ]; then
+		# 1.4: без узлов — сначала сайт (у кого YouTube не открывается совсем, узлов видео ещё не видно)
+		echo "Узлов нет — подбираю для сайта www.youtube.com. Когда сайт заработает: ytbest nodes, затем ytbest start"
+		echo "(или всё сразу одной командой: ytbest first)"
+		NODES=www.youtube.com
+	fi
 	for N in $NODES; do
 		echo "$N" | grep -qE '^[A-Za-z0-9.-]+$' || { echo "Недопустимое имя узла: $N"; exit 1; }
 		case "$N" in -*) echo "Недопустимое имя узла: $N"; exit 1 ;; esac
@@ -985,6 +995,11 @@ do_fix() {
 	norm_candidates "$CANDF" "$RUN/cand.txt"
 	: > "$RUN/cand.extra.txt"
 	[ -s "$CANDX" ] && norm_candidates "$CANDX" "$RUN/cand.extra.txt"
+	# 1.4: первый запуск / незнакомый провайдер — к расширенному набору добавляется широкий
+	if { [ -n "$YTB_FIRST" ] || [ "$C_WIDE" = 1 ]; } && [ -s "$CANDW" ]; then
+		norm_candidates "$CANDW" "$RUN/cand.wide.txt"; cat "$RUN/cand.wide.txt" >> "$RUN/cand.extra.txt"; rm -f "$RUN/cand.wide.txt"
+		echo "Широкий набор кандидатов: +$(grep -vcE '^[[:space:]]*(#|$)' "$CANDW") (если основные слабые)"
+	fi
 	if cat "$RUN/cand.txt" "$RUN/cand.extra.txt" | grep -qE '[`$;&|<>\\"'"'"']'; then echo "В кандидатах недопустимые символы (\` \$ ; & | < > \\ и кавычки)."; return 1; fi
 	rm -rf "$RUN"/log.* "$RUN/pre" "$RUN/blk" "$RUN/deleg.log" "$RUN/report.txt" "$RUN/block.txt"
 	ZWAS=0; pgrep nfqws2 >/dev/null 2>&1 && ZWAS=1
@@ -1123,6 +1138,11 @@ do_fixrun() {
 	HARD=$(awk -F'\t' '$2 == "hard" && $1 == "www.youtube.com" { print $1 }' "$RUN/pre/class.tsv")
 	HARD="$HARD $(awk -F'\t' '$2 == "hard" && $1 != "www.youtube.com" { printf "%d\t%s\n", ($3 * 1000 / $4), $1 }' "$RUN/pre/class.tsv" | sort -n | head -3 | cut -f2 | tr '\n' ' ')"
 	HARD=$(echo $HARD)
+	# 1.4 первый запуск, шаг 1: блок нужен для сайта в любом случае (своего блока у человека может не быть),
+	# кроме случая, когда сайт открыт и без обхода
+	if [ "$YTB_FIRST" = 1 ] && ! awk -F'\t' '$1 == "www.youtube.com" && $2 == "open" { f = 1 } END { exit !f }' "$RUN/pre/class.tsv"; then
+		case " $HARD " in *" www.youtube.com "*) ;; *) HARD=$(echo www.youtube.com $HARD) ;; esac
+	fi
 	echo "$(date '+%H:%M:%S') трудные: ${HARD:-нет}" >> "$RUN/run.log"
 	if [ -z "$HARD" ]; then
 		restore_zapret
@@ -1392,6 +1412,8 @@ do_status() {
 		*) echo "Состояние: $state" ;;
 	esac
 	tail -3 "$RUN/run.log" 2>/dev/null
+	if first_alive; then echo "ПЕРВЫЙ ЗАПУСК: $(first_msg)"
+	elif [ -s "$FIRSTF" ] && [ "$(first_get step)" = 9 ]; then echo "Первый запуск: $(first_msg)"; fi
 	if [ -f "$PART/meta" ] && ! alive; then echo "Прошлый подбор ($(part_get when "$PART")) оборвался — проверенное сохранено: ytbest report partial"; fi
 }
 
@@ -1443,8 +1465,13 @@ status_json() {
 		"$([ $ZR = 1 ] && echo true || echo false)" "$([ $ZS = 1 ] && echo true || echo false)" "$BO" "$([ $PA = 1 ] && echo true || echo false)" "$(jesc "$PW")" "$PL" "$([ -s "$BASE/partial_block.txt" ] && echo true || echo false)"
 	printf '"watchdog":%s,"schedule":%s,"has_base":%s,"base_when":"%s","last_check_when":"%s","last_check_epoch":%d,"last_check_site":%d,"last_check_nodes":%d,"last_check_verdict":"%s",' \
 		"$([ $WD = 1 ] && echo true || echo false)" "$([ $SC = 1 ] && echo true || echo false)" "$([ $HB = 1 ] && echo true || echo false)" "$(jesc "$BW")" "$(jesc "$LW")" "$(mtime "$BASE/check.last")" "$LS" "$LN" "$(jesc "$LV")"
-	printf '"report_epoch":%d,"block_epoch":%d,"blocktest_epoch":%d,"blocktest_accepted":%s,"blocktest_verdict":"%s","apply_when":"%s","apply_epoch":%d,"apply_conflict":%s,"backups":%d,"free_kb":%d}\n' \
+	printf '"report_epoch":%d,"block_epoch":%d,"blocktest_epoch":%d,"blocktest_accepted":%s,"blocktest_verdict":"%s","apply_when":"%s","apply_epoch":%d,"apply_conflict":%s,"backups":%d,"free_kb":%d' \
 		"$(mtime "$BASE/last_report.txt")" "$(mtime "$BASE/last_block.txt")" "$(mtime "$BT")" "$(case "$BTA" in 1) echo true ;; 0) echo false ;; *) echo null ;; esac)" "$BTV" "$(jesc "$AW")" "$AE" "$([ $AC = 1 ] && echo true || echo false)" "$NB" "$FREE"
+	# 1.4: первый запуск — шаг (0 не было, 1–2 идёт, 9 конец), итог run|ok|fail|stop, текст
+	FSTEP=$(first_get step); case "$FSTEP" in 1|2|9) ;; *) FSTEP=0 ;; esac
+	FRES=$(first_get result | tr -cd 'a-z')
+	printf ',"first_running":%s,"first_step":%d,"first_result":"%s","first_msg":"%s","first_epoch":%d,"wide_pool":%s}\n' \
+		"$(first_alive && echo true || echo false)" "$FSTEP" "$FRES" "$(jesc "$(first_msg)")" "$(mtime "$FIRSTF")" "$([ "$C_WIDE" = 1 ] && echo true || echo false)"
 }
 
 do_selftest() {
@@ -1488,6 +1515,7 @@ do_selftest() {
 }
 
 do_stop() {
+	first_stop   # 1.4: сначала ведущий процесс первого запуска, чтобы он не начал следующий шаг
 	if alive; then
 		case "$(lock_what)" in apply|undo|check) echo "Сейчас идёт ytbest $(lock_what) — он короткий, дождитесь окончания."; return 1 ;; esac
 		SP=$(lock_pid)
@@ -1658,6 +1686,134 @@ do_bg() {
 	return $RC
 }
 
+# ---------------------------------------------------------------- 1.4: первый запуск — с нуля, два шага
+# Шаг 1: подбор для сайта www.youtube.com (+ сохранённые узлы), вставка блока. Шаг 2: прослушка узлов видео,
+# подбор под них, вставка, эталон check. Ведущий процесс (_first) замок не держит: каждый шаг берёт его сам.
+FIRSTF=$RUN/first.state
+first_pid() { cat "$RUN/first.pid" 2>/dev/null; }
+first_alive() { is_ytb_pid "$(first_pid)"; }
+first_put() {
+	# $1 шаг (1|2 идёт, 9 конец), $2 итог (run|ok|fail|stop), дальше — текст
+	FST=$1; FRS=$2; shift 2
+	echo "step=$FST result=$FRS started=${FS0:-0} msg=$*" > "$FIRSTF"
+	echo "$(date '+%H:%M:%S') $*" >> "$RUN/first.log"
+}
+first_get() { head -1 "$FIRSTF" 2>/dev/null | sed 's/ msg=.*//' | tr ' ' '\n' | sed -n "s/^$1=//p" | head -1; }
+first_msg() { sed -n '1s/.* msg=//p' "$FIRSTF" 2>/dev/null; }
+first_wait() {
+	# ждать конца задачи шага: замок свободен и статус не «идёт»; процесс пропал при «идёт» > 30 с — авария
+	k=0; gone=0
+	while [ $k -lt 5400 ]; do
+		sleep 3; k=$((k + 3))
+		if alive; then gone=0; continue; fi
+		grep -q '^state=\(running\|starting\|analyzing\)' "$STATUS" 2>/dev/null || return 0
+		gone=$((gone + 3)); [ $gone -ge 30 ] && return 1
+	done
+	return 1
+}
+first_block_new() { [ "$(mtime "$BASE/last_block.txt")" -gt "$1" ] && [ -s "$BASE/last_block.txt" ]; }
+do_first() {
+	BGF=0; FT=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			-b) BGF=1; shift ;;
+			-t) FT=$2; shift 2 ;;
+			*) echo "Неизвестный ключ: $1 (ytbest first [-t сек] [-b])"; return 1 ;;
+		esac
+	done
+	[ -z "$FT" ] || num_in "$FT" 30 900 || { echo "Время (-t) — число секунд 30..900"; return 1; }
+	[ -f "$BC" ] || { echo "Не найден blockcheck2 ($BC) — установлен ли Zapret2?"; return 1; }
+	[ -x "$UTLS" ] || { echo "Нет $UTLS — подбор работает только с отпечатком браузера."; return 1; }
+	[ -f "$CONF" ] || { echo "Нет $CONF — установлен ли Zapret2?"; return 1; }
+	if ! conf_awk list 2>/dev/null | grep -q '	1$'; then
+		echo "В Zapret2 нет ни одной стратегии со списком (hostlist) '$HL' — ytbest не знает, куда вписать блок."
+		echo "Создайте в LuCI Zapret2 стратегию для YouTube: порт 443, TCP, TLS, hostlist $HL, скрипт — любой."
+		echo "Если список YouTube у вас называется иначе: uci set ytbest.main.hostlist=ИМЯ; uci commit ytbest"
+		return 1
+	fi
+	first_alive && { echo "Первый запуск уже идёт: $(first_msg). Ход: ytbest status"; return 1; }
+	alive && { busy_msg; return 1; }
+	if W=$(busy_other); then echo "Сейчас нельзя: $W."; return 1; fi
+	: > "$RUN/first.log"; rm -f "$FIRSTF"
+	setsid /bin/sh "$SELF" _first ${FT:+-t "$FT"} >> "$RUN/first.log" 2>&1 < /dev/null &
+	k=0; while [ $k -lt 30 ] && ! first_alive; do sleep 0.1 2>/dev/null || sleep 1; k=$((k + 1)); done
+	echo "Первый запуск: 2 шага, ~40 мин. Zapret2 почти всё это время ВЫКЛЮЧЕН (YouTube и Discord не работают)."
+	echo "  Шаг 1 (~15 мин): подбор для сайта www.youtube.com, вставка блока в Zapret2."
+	echo "  Шаг 2: когда ytbest попросит, ВКЛЮЧИТЕ ВИДЕО YouTube на ПК или телефоне на 2 минуты —"
+	echo "         он запомнит узлы видео и подберёт блок под них (~20 мин)."
+	if [ $BGF = 1 ]; then echo "Запущено фоном. Ход: ytbest status"; return 0; fi
+	echo "Терминал можно закрыть — подбор продолжится (ход: ytbest status). Ctrl+C — перестать следить."
+	echo
+	trap 'echo; echo "Слежу больше не буду — первый запуск идёт дальше. Ход: ytbest status   Остановить: ytbest stop"; exit 0' INT
+	LAST=""; n=0
+	while :; do
+		M=$(first_msg)
+		[ -n "$M" ] && [ "$M" != "$LAST" ] && { echo "$(date '+%H:%M:%S') $M"; LAST=$M; }
+		first_alive || break
+		# раз в минуту — прогресс подбора
+		n=$((n + 1)); if [ $((n % 20)) = 0 ] && st_parse && [ "$state" = running ] && [ "${total:-0}" -gt 0 ]; then
+			echo "         $((cnt * 100 / total)) % ($cnt из ~$total), $(phase_text "$mode") $node"; fi
+		sleep 3
+	done
+	trap - INT
+	[ "$(first_get result)" = ok ]
+}
+do_firstrun() {
+	FT=""; FTA=""; [ "$1" = -t ] && num_in "$2" 30 900 && { FT=$2; FTA="-t $2"; }
+	echo $$ > "$RUN/first.pid"; FS0=$(date +%s)
+	trap 'rm -f "$RUN/first.pid"' EXIT
+	trap 'first_put 9 stop "Первый запуск остановлен."; exit 1' INT TERM HUP
+	echo "$(date '+%d.%m.%Y %H:%M:%S') ytbest first"
+	A1=0; A2=0
+	# --- шаг 1: сайт
+	first_put 1 run "Шаг 1 из 2: подбор для сайта www.youtube.com (~15 мин, Zapret2 выключен)."
+	B0=$(mtime "$BASE/last_block.txt")
+	YTB_FIRST=1 /bin/sh "$SELF" fix -s || { first_put 9 fail "Шаг 1 не запустился — причина выше (ytbest status)."; return 1; }
+	first_wait || { first_put 9 fail "Шаг 1 оборвался — ytbest status, ytbest report partial."; return 1; }
+	st_parse; [ "$state" = done ] || { first_put 9 fail "Шаг 1 не закончился ($state) — ytbest status."; return 1; }
+	if first_block_new "$B0"; then
+		first_put 1 run "Шаг 1 из 2: вставляю блок в Zapret2 и проверяю (~2 мин)."
+		/bin/sh "$SELF" apply -y && A1=1
+		[ $A1 = 1 ] || first_put 1 run "Шаг 1: блок не вставлен (стало хуже или ошибка) — продолжаю со старым конфигом."
+	else
+		first_put 1 run "Шаг 1: отдельный блок для сайта не нужен (www.youtube.com открывается без обхода)."
+	fi
+	pgrep nfqws2 >/dev/null 2>&1 || "$ZINIT" start >/dev/null 2>&1
+	# --- шаг 2: узлы видео
+	sleep 2
+	first_put 2 run "Шаг 2 из 2: ВКЛЮЧИТЕ СЕЙЧАС ВИДЕО YouTube на ПК или телефоне — слушаю узлы видео ${FT:-$C_SNSEC} с."
+	B1=$(mtime "$BASE/last_block.txt")
+	YTB_FIRST=2 /bin/sh "$SELF" fix $FTA || { first_put 9 fail "Шаг 2 не запустился — причина выше (ytbest status)."; return 1; }
+	first_put 2 run "Шаг 2 из 2: подбор под узлы видео (~20 мин, Zapret2 выключен)."
+	first_wait || { first_put 9 fail "Шаг 2 оборвался — ytbest status, ytbest report partial."; return 1; }
+	st_parse; [ "$state" = done ] || { first_put 9 fail "Шаг 2 не закончился ($state) — ytbest status."; return 1; }
+	if first_block_new "$B1"; then
+		first_put 2 run "Шаг 2 из 2: вставляю блок в Zapret2 и проверяю (~2 мин)."
+		/bin/sh "$SELF" apply -y && A2=1
+	fi
+	pgrep nfqws2 >/dev/null 2>&1 || "$ZINIT" start >/dev/null 2>&1
+	if [ $A1 = 1 ] || [ $A2 = 1 ]; then
+		first_put 2 run "Запоминаю эталон «всё работает» (ytbest check --save, ~1 мин)."
+		sleep 3; /bin/sh "$SELF" check --save >/dev/null 2>&1
+		first_put 9 ok "Готово: блок 'ytbest' вставлен в Zapret2. Проверьте видео; если хуже, чем было: ytbest undo."
+	elif first_block_new "$B0"; then
+		first_put 9 fail "Блок подобран, но не вставлен (при вставке стало хуже). Отчёт: ytbest report"
+		return 1
+	else
+		first_put 9 ok "Готово: менять ничего не понадобилось — опорные стратегии проходят везде. Отчёт: ytbest report"
+	fi
+	return 0
+}
+first_stop() {
+	first_alive || return 0
+	FP=$(first_pid); kill "$FP" 2>/dev/null
+	i=0; while [ $i -lt 5 ] && is_ytb_pid "$FP"; do sleep 1; i=$((i + 1)); done
+	is_ytb_pid "$FP" && kill -9 "$FP" 2>/dev/null
+	rm -f "$RUN/first.pid"
+	FS0=$(first_get started); first_put 9 stop "Первый запуск остановлен."
+	echo "Первый запуск остановлен."
+}
+
 # ---------------------------------------------------------------- 1.4: явное восстановление, текущий блок, перенос, очистка
 do_recover() {
 	if [ -f "$FLAG" ] || [ -f "$FLAG.busy" ]; then
@@ -1678,7 +1834,7 @@ do_current() {
 	[ -n "$CURN" ] && conf_awk script "$CURN" 2>/dev/null | tr -d '\r' | grep -v '^[[:space:]]*$'
 	return 0
 }
-MIGF="nodes.txt nodes.prev.txt nodes.class check.base check.last apply.state apply.after last_report.txt last_block.txt last_blocktest.txt partial_block.txt recover.log candidates.txt candidates.extra.txt"
+MIGF="candidates.wide.txt nodes.txt nodes.prev.txt nodes.class check.base check.last apply.state apply.after last_report.txt last_block.txt last_blocktest.txt partial_block.txt recover.log candidates.txt candidates.extra.txt"
 do_migrate() {
 	# первая установка пакета: данные 1.3 из /root/ytbest -> /etc/ytbest, ничего не перезаписывая
 	[ "$PKG" = 1 ] || { echo "Перенос нужен только для установки пакетом."; return 0; }
@@ -1755,7 +1911,7 @@ do_prerm() {
 }
 
 # любая команда сначала чинит последствия аварийно оборванного подбора (1.3, P0.3)
-case "$1" in _run|_fix|_blk|_bg|_recover|_conf|_analyze|_prerm|_migrate|_cron|recover) ;; *) recover ;; esac
+case "$1" in _first|_run|_fix|_blk|_bg|_recover|_conf|_analyze|_prerm|_migrate|_cron|recover) ;; *) recover ;; esac
 
 # -b (1.4): check/apply/undo/nodes/fix/blocktest — запустить фоном и сразу вернуться
 case "$1" in check|apply|undo|nodes|fix|blocktest)
@@ -1787,6 +1943,8 @@ case "$1" in
 		case " $* " in *" --save "*) take_lock check || { busy_msg; exit 1; }; trap 'release_lock' EXIT; trap 'exit 1' INT TERM HUP ;; esac
 		do_check "$@" ;;
 	fix) shift; do_fix "$@" ;;
+	first) shift; do_first "$@" ;;
+	_first) shift; do_firstrun "$@" ;;
 	apply) shift; take_lock apply || { busy_msg; exit 1; }; trap 'release_lock' EXIT
 		trap '[ -f "$RUN/apply.inserted" ] && echo "Прервано после вставки блока — автооткат не выполнен. Вернуть как было: ytbest undo"; exit 1' INT TERM HUP
 		do_apply "$@" ;;

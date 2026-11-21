@@ -36,6 +36,7 @@ define Package/ytbest/install
 	$(INSTALL_BIN) ./files/ytbest.sh $(1)/usr/bin/ytbest
 	$(INSTALL_DATA) ./files/candidates.txt $(1)/usr/share/ytbest/candidates.txt
 	$(INSTALL_DATA) ./files/candidates.extra.txt $(1)/usr/share/ytbest/candidates.extra.txt
+	$(INSTALL_DATA) ./files/candidates.wide.txt $(1)/usr/share/ytbest/candidates.wide.txt
 	$(INSTALL_CONF) ./files/ytbest.config $(1)/etc/config/ytbest
 	$(INSTALL_BIN) ./files/ytbest.init $(1)/etc/init.d/ytbest
 	$(INSTALL_DATA) ./files/ytbest.keep $(1)/lib/upgrade/keep.d/ytbest

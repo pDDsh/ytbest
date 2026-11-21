@@ -22,13 +22,14 @@
 				"/etc/ytbest/nodes.class": [ "read" ],
 				"/etc/ytbest/recover.log": [ "read" ],
 				"/tmp/ytbest/run.log": [ "read" ],
-				"/tmp/ytbest/run.log.1": [ "read" ]
+				"/tmp/ytbest/run.log.1": [ "read" ],
+				"/tmp/ytbest/first.log": [ "read" ]
 			},
 			"uci": [ "ytbest" ]
 		},
 		"write": {
 			"ubus": {
-				"luci.ytbest": [ "check_start", "fix_start", "blocktest_start", "apply_start", "undo_start", "nodes_start", "stop", "recover", "settings_applied", "cleanup_old" ]
+				"luci.ytbest": [ "check_start", "fix_start", "blocktest_start", "apply_start", "undo_start", "nodes_start", "first_start", "stop", "recover", "settings_applied", "cleanup_old" ]
 			},
 			"uci": [ "ytbest" ]
 		}

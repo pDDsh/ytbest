@@ -104,11 +104,18 @@ sniffer on br-lan,tailscale0).
   JS: `resources/ytbest/common.js` (rpc, banners, next step, progress, poll 3 s) + views overview/search/block/settings.
 - Go: single module `src/helper` (packages utlscurl, ytsniff; cmd/ytbest-helper dispatches by argv[0] or subcommand).
 - CI `.github/workflows/build.yml`: tests + SDK (openwrt/sdk docker, 24.10.8 ipk ×5 arches, 25.12.6 apk experimental).
+- `ytbest first [-t SEC] [-b]` (first launch, for sharing with other users): detached driver `_first` (pid `$RUN/first.pid`,
+  state `$RUN/first.state` `step=1|2|9 result=run|ok|fail|stop started= msg=…`, log `$RUN/first.log`; holds no lock, each step
+  takes its own): step 1 `YTB_FIRST=1 fix -s` (forces www.youtube.com as hard target unless "open") → `apply -y`; step 2
+  `YTB_FIRST=2 fix` (sniff, asks to play a video) → `apply -y` → `check --save`. YTB_FIRST or `option wide_pool 1` appends
+  `candidates.wide.txt` (TTL/badsum/hostfakesplit… for other ISPs, unverified) to the extra pool. `stop` kills the driver first.
+  status_json: first_running/first_step/first_result/first_msg/first_epoch/wide_pool. rpcd `first_start`. `start` without
+  nodes → www.youtube.com. Requires a Zapret2 strategy with hostlist `$HL` (apply inserts next to it; no section creation).
 - Router install/test steps: `docs/install-1.4.md`. Not yet verified on the router.
 - Never put the string "ytbest.sh _" in your own shell command lines: tests `pkill -f '[y]tbest.sh _'` kill that shell.
 
 ## Testing
-`sh tests/mock/smoke.sh`, `sh tests/mock/edge13.sh` (44 cases, 1.3), `sh tests/mock/edge14.sh` (56, 1.4), `sh tests/mock/rpcd.sh` (16, needs jshn from libubox) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
+`sh tests/mock/smoke.sh`, `sh tests/mock/edge13.sh` (44 cases, 1.3), `sh tests/mock/edge14.sh` (66, 1.4), `sh tests/mock/rpcd.sh` (17, needs jshn from libubox) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
 Knobs in `tests/mock/env.sh`. For `fix` tests: `. tests/mock/env.sh; busybox sh $S fix -s` then poll
 `$S status`; `MOCK_HARSH=1|2|3` changes mock blockcheck2 pass rates (3 forces the extra pool).
 Mock utlscurl knobs: `MOCK_CUT` (% of site fetches cut at 14 KB), `MOCK_OLD=1` (1.2 utlscurl), `MOCK_IMG` (image size).

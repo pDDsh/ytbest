@@ -10,6 +10,7 @@ VER=$(sed -n 's/^VER=//p' ytbest.sh | head -1)
 cp ytbest.sh openwrt/ytbest/files/ytbest.sh
 cp candidates.txt openwrt/ytbest/files/candidates.txt
 cp candidates.extra.txt openwrt/ytbest/files/candidates.extra.txt
+cp candidates.wide.txt openwrt/ytbest/files/candidates.wide.txt
 [ $# -gt 0 ] || set -- arm64
 for A in "$@"; do
 	O=openwrt/ytbest-helper/files/$A
