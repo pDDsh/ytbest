@@ -30,7 +30,13 @@ sniffer on br-lan,tailscale0).
   `YoutubeNEWCLAUDE_copy_copy` (**enabled — current main YouTube block, built by ytbest 2026-11-20**).
   Section options: port 443, filter_l3 ipv4, filter_l7 tls, hostlist list_hosts_youtube, protocol tcp,
   multi-line `option script '...'`. Discord: `Discord_copy_copy` (hostlist list_hosts_DiscordTest) — do not touch.
-- Current main block (home: 4K60 buffer 8–11 s, ~0.6 % dropped frames, iPhone OK):
+- 2026-11-21 15:37 MSK main block CHANGED (section `ytbest`, applied by `ytbest apply /etc/ytbest/hybrid.txt`): fix found new hard
+  nodes (sn-5go7yner, sn-aj5goc-5x, sn-u15hn5-cc); pure fix block (multidisorder:pos=midsld first) was great on PC but iPhone
+  did not recover → hybrid = fix ladder + old long multidisorder as step 2, tcpseg step dropped. PC 4K OK, iPhone 4K 25–35 Mbit OK.
+  Steps: multidisorder:pos=midsld | multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1 |
+  fakedsplit:pos=midsld:tcp_seq=1000000 | fakedsplit:pos=midsld:tcp_md5 | multidisorder:pos=sniext+1,midsld | multidisorder:pos=2,sniext+1,midsld.
+  Lesson: fix ranks by uTLS Chrome only; keep an iPhone-proven multidisorder step in the ladder.
+- Previous main block (until 2026-11-21 15:24; home: 4K60 buffer 8–11 s, ~0.6 % dropped frames, iPhone OK):
   ```
   --out-range=-s34228
   --in-range=-s5556
