@@ -36,6 +36,7 @@ list)
 	"undo_start": { "backup": "", "force": 0 },
 	"nodes_start": {},
 	"first_start": {},
+	"helper_clean": {},
 	"stop": {},
 	"recover": { "start": 0 },
 	"settings_applied": {},
@@ -116,6 +117,10 @@ call)
 		;;
 	first_start)
 		run_job first -b
+		;;
+	helper_clean)
+		OUT=$("$YT" helper clean 2>&1 | tail -n 2)
+		case "$OUT" in *"удалён из памяти"*|*"на флеше"*) reply 1 "$OUT" ;; *) reply 0 "$OUT" ;; esac
 		;;
 	stop)
 		OUT=$("$YT" stop 2>&1 | tail -n 3); reply 1 "$OUT"

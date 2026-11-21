@@ -50,8 +50,27 @@ jobs:
       - name: rpcd plugin
         run: sh tests/mock/rpcd.sh
 
-  packages:
+  helpers:
+    # Go-помощник под все архитектуры один раз: .gz и helpers.sha256 идут и в пакеты, и в выпуск
+    # (ytbest без пакета ytbest-helper скачивает .gz из выпуска в память и сверяет сумму из пакета ytbest)
     needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/helper/go.mod
+          cache-dependency-path: src/helper/go.sum
+      - name: Build helpers
+        run: sh openwrt/prepare.sh helpers
+      - uses: actions/upload-artifact@v7
+        with:
+          name: helpers
+          path: dist/helpers/*
+          if-no-files-found: error
+
+  packages:
+    needs: helpers
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -67,10 +86,10 @@ jobs:
     name: ${{ matrix.arch }} ${{ matrix.sdk }} (${{ matrix.fmt }})
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/download-artifact@v7
         with:
-          go-version-file: src/helper/go.mod
-          cache-dependency-path: src/helper/go.sum
+          name: helpers
+          path: dist/helpers
       - name: Prepare feed (script + Go helper)
         run: sh openwrt/prepare.sh ${{ matrix.goarch }}
       - name: Build in OpenWrt SDK
@@ -99,7 +118,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: packages
+    needs: [ helpers, packages ]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -111,7 +130,11 @@ jobs:
         run: |
           mkdir -p rel
           for d in dist/*; do
-            case "$d" in *-apk) for f in "$d"/*; do cp "$f" "rel/experimental-25.12-$(basename "$f")"; done ;; *) cp "$d"/* rel/ ;; esac
+            case "$d" in
+              */helpers) cp "$d"/*.gz "$d"/helpers.sha256 rel/ ;;
+              *-apk) for f in "$d"/*; do cp "$f" "rel/experimental-25.12-$(basename "$f")"; done ;;
+              *) cp "$d"/* rel/ ;;
+            esac
           done
           ls -l rel
       - uses: softprops/action-gh-release@v3
@@ -119,4 +142,5 @@ jobs:
           files: rel/*
           body: |
             .ipk — OpenWrt 24.10 (opkg). Файлы `experimental-25.12-*.apk` — OpenWrt 25.12, на устройстве не проверялись.
+            `ytbest-helper-*.gz` — помощник для режима «в памяти»: ytbest без пакета ytbest-helper скачивает его сам.
             Установка и проверка на роутере: docs/install-1.4.md

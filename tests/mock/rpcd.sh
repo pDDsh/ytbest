@@ -38,6 +38,7 @@ O=$(call settings_applied); [ "$(printf "%s\n" "$O" | J ok)" = True ] && ok "set
 O=$(call recover '{"start":0}'); [ "$(printf "%s\n" "$O" | J ok)" = True ] && ok "recover" || bad "recover" "$O"
 O=$(call first_start); [ "$(printf "%s\n" "$O" | J ok)" = True ] && sleep 3 && [ "$(call status | J first_running)" = True ] && call stop >/dev/null && sleep 1 && [ "$(call status | J first_running)" = False ] \
 	&& ok "first_start: started, stop ends it" || bad "first_start" "$O"
+O=$(call helper_clean); [ "$(printf "%s\n" "$O" | J ok)" = True ] && ok "helper_clean: answers" || bad "helper_clean" "$O"
 O=$(call nosuch); [ "$(printf "%s\n" "$O" | J ok)" = False ] && ok "unknown method" || bad "unknown" "$O"
 echo "---- $PASS passed, $FAIL failed"
 [ $FAIL = 0 ]

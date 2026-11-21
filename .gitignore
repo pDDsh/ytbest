@@ -22,3 +22,4 @@ bin/
 logs/
 openwrt/ytbest/files/ytbest.sh
 openwrt/ytbest/files/candidates*.txt
+openwrt/ytbest/files/helpers.sha256

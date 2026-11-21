@@ -29,7 +29,7 @@
 		},
 		"write": {
 			"ubus": {
-				"luci.ytbest": [ "check_start", "fix_start", "blocktest_start", "apply_start", "undo_start", "nodes_start", "first_start", "stop", "recover", "settings_applied", "cleanup_old" ]
+				"luci.ytbest": [ "check_start", "fix_start", "blocktest_start", "apply_start", "undo_start", "nodes_start", "first_start", "helper_clean", "stop", "recover", "settings_applied", "cleanup_old" ]
 			},
 			"uci": [ "ytbest" ]
 		}

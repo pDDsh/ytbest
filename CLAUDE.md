@@ -115,11 +115,20 @@ sniffer on br-lan,tailscale0).
   `candidates.wide.txt` (TTL/badsum/hostfakesplit… for other ISPs, unverified) to the extra pool. `stop` kills the driver first.
   status_json: first_running/first_step/first_result/first_msg/first_epoch/wide_pool. rpcd `first_start`. `start` without
   nodes → www.youtube.com. Requires a Zapret2 strategy with hostlist `$HL` (apply inserts next to it; no section creation).
+- Helper is optional (ytbest no longer DEPENDS on ytbest-helper). PKG without `$LIBEXEC/ytbest-helper` → HMODE=ram:
+  UTLS/SNIFF in `$RUN/helper`; `helper_ensure` (called where UTLS/SNIFF are needed: check, fix, first, blocktest, nodes,
+  start browser, selftest) maps DISTRIB_ARCH → GOARCH (arm64/arm/mipsle/amd64), checks MemAvailable ≥ 40 MB and /tmp ≥ 12 MB,
+  downloads `<helper_url or github releases/download/v$VER>/ytbest-helper-$GA.gz` (curl, uclient-fetch or wget), verifies
+  SHA-256 against `$SHARE/helpers.sha256` (shipped in package ytbest). `ytbest helper [status|get|clean]`, rpcd
+  `helper_clean`, status_json `helper` (disk|ram|none) + `mem_avail_kb`. Test knobs: YTB_HELPER_SRC, YTB_RELEASE,
+  YTB_MEMINFO, YTB_HSUM. CI job `helpers` builds all GOARCHs once (`prepare.sh helpers` → dist/helpers), packages reuse
+  it, release attaches `*.gz` + helpers.sha256. RAM download works only after a `v$VER` GitHub release exists.
 - Router install/test steps: `docs/install-1.4.md`. Not yet verified on the router.
-- Never put the string "ytbest.sh _" in your own shell command lines: tests `pkill -f '[y]tbest.sh _'` kill that shell.
+- Never put the strings "ytbest.sh _" or "utlscurl" in your own shell command lines while running tests: tests
+  `pkill -f '[y]tbest.sh _'` / `pkill -f '[u]tlscurl'` kill that shell.
 
 ## Testing
-`sh tests/mock/smoke.sh`, `sh tests/mock/edge13.sh` (44 cases, 1.3), `sh tests/mock/edge14.sh` (66, 1.4), `sh tests/mock/rpcd.sh` (17, needs jshn from libubox) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
+`sh tests/mock/smoke.sh`, `sh tests/mock/edge13.sh` (44 cases, 1.3), `sh tests/mock/edge14.sh` (78, 1.4), `sh tests/mock/rpcd.sh` (18, needs jshn from libubox) — BusyBox mock of the router (fake init/nfqws2/blockcheck2/utlscurl/nslookup).
 Knobs in `tests/mock/env.sh`. For `fix` tests: `. tests/mock/env.sh; busybox sh $S fix -s` then poll
 `$S status`; `MOCK_HARSH=1|2|3` changes mock blockcheck2 pass rates (3 forces the extra pool).
 Mock utlscurl knobs: `MOCK_CUT` (% of site fetches cut at 14 KB), `MOCK_OLD=1` (1.2 utlscurl), `MOCK_IMG` (image size).

@@ -36,6 +36,9 @@ else
 	SNIFF=${YTB_SNIFF:-$BASE/ytsniff}
 fi
 RUN=${YTB_RUN:-/tmp/ytbest}
+# 1.4: пакет ytbest-helper необязателен — без него помощник живёт в памяти ($RUN/helper, см. helper_ensure)
+HRAM=$RUN/helper; HMODE=disk
+if [ "$PKG" = 1 ] && [ -z "$YTB_UTLS" ] && [ ! -x "$LIBEXEC/ytbest-helper" ]; then UTLS=$HRAM/utlscurl; SNIFF=$HRAM/ytsniff; HMODE=ram; fi
 STATUS=$RUN/status
 FLAG=$RUN/zapret2.was
 ZDIR=${YTB_ZDIR:-/opt/zapret2}
@@ -67,6 +70,7 @@ C_SECT=$(cfg main zapret_section '' | tr -cd 'A-Za-z0-9_')
 C_HL=$(cfg main hostlist list_hosts_youtube | tr -cd 'A-Za-z0-9_.-')
 C_IMG=$(cfg main img_url '')
 C_WIDE=$(cfg main wide_pool 0); [ "$C_WIDE" = 1 ] || C_WIDE=0
+C_HURL=$(cfg main helper_url ''); case "$C_HURL" in https://*) ;; *) C_HURL="" ;; esac
 case "$C_IMG" in https://*) ;; *) C_IMG="" ;; esac
 [ -n "$C_IMG" ] && [ -z "$YTB_IMG_URL" ] && YTB_IMG_URL=$C_IMG
 
@@ -185,6 +189,8 @@ ytbest $VER — подбор блока circular для YouTube (Zapret2)
   ytbest first [-t сек] [-b] — первый запуск с нуля (~40 мин): шаг 1 — блок для сайта www.youtube.com
                            и вставка; шаг 2 — по просьбе включить видео, подбор под узлы видео, вставка, эталон.
                            Работает, даже если YouTube не открывается совсем. Плюс широкий набор кандидатов.
+  ytbest helper [status|get|clean] — помощник (utlscurl+ytsniff): без пакета ytbest-helper он скачивается
+                           с GitHub в оперативную память (/tmp) со сверкой суммы; clean — освободить память
   ytbest status --json   — состояние одной строкой JSON (для LuCI)
   ytbest undo [-y] [ИМЯ] — откат к копии ИМЯ из ytbest backups (без имени — к копии до apply)
   ytbest backups         — резервные копии конфига Zapret2: имя, дата, причина
@@ -205,6 +211,7 @@ do_nodes() {
 	SEC=${1:-$C_SNSEC}
 	case "$SEC" in ''|*[!0-9]*) echo "Время — число секунд 30..900"; return 1 ;; esac
 	[ "$SEC" -ge 30 ] && [ "$SEC" -le 900 ] || { echo "Время — число секунд 30..900"; return 1; }
+	helper_ensure || return 1
 	[ -x "$SNIFF" ] || { echo "Нет $SNIFF"; return 1; }
 	pgrep nfqws2 >/dev/null 2>&1 || echo "ВНИМАНИЕ: Zapret2 не запущен — YouTube может не грузиться, узлов будет мало."
 	echo "Слушаю $SEC с. Сейчас смотрите YouTube на ПК и айфоне: несколько разных видео, 4K, шортсы."
@@ -291,6 +298,7 @@ do_start() {
 	[ -f "$BC" ] || { echo "Не найден $BC (Zapret2 не установлен?)"; exit 1; }
 	[ -s "$CANDF" ] || { echo "Нет файла кандидатов $CANDF"; exit 1; }
 	if [ "$MODE" != curl ]; then
+		helper_ensure || exit 1
 		[ -x "$UTLS" ] || { echo "Нет $UTLS (нужен для режима browser/both). Запустите с -m curl или положите файл."; exit 1; }
 		"$UTLS" --version >/dev/null 2>&1 || { echo "$UTLS не запускается на этом роутере"; exit 1; }
 	fi
@@ -836,6 +844,7 @@ do_check() {
 		esac
 	done
 	num_in "$CN" 3 40 || { echo "Попыток — число 3..40"; return 1; }
+	helper_ensure || return 1
 	[ -x "$UTLS" ] || { echo "Нет $UTLS"; return 1; }
 	if alive && [ "$(lock_pid)" != "$$" ]; then
 		case "$(lock_what)" in start|fix|blocktest) echo "Сейчас идёт подбор ytbest (Zapret2 выключен) — проверка невозможна." ;; *) busy_msg ;; esac
@@ -973,6 +982,7 @@ do_fix() {
 	case "$SEC" in ''|*[!0-9]*) echo "Время (-t) — число секунд 30..900"; return 1 ;; esac
 	[ "$SEC" -ge 30 ] && [ "$SEC" -le 900 ] || { echo "Время (-t) — число секунд 30..900"; return 1; }
 	[ -f "$BC" ] || { echo "Не найден $BC"; return 1; }
+	helper_ensure || return 1
 	[ -x "$UTLS" ] || { echo "Нет $UTLS — fix работает только с отпечатком браузера."; return 1; }
 	[ -s "$CANDF" ] || { echo "Нет $CANDF"; return 1; }
 	if W=$(busy_other); then echo "Сейчас нельзя: $W."; return 1; fi
@@ -1470,12 +1480,14 @@ status_json() {
 	# 1.4: первый запуск — шаг (0 не было, 1–2 идёт, 9 конец), итог run|ok|fail|stop, текст
 	FSTEP=$(first_get step); case "$FSTEP" in 1|2|9) ;; *) FSTEP=0 ;; esac
 	FRES=$(first_get result | tr -cd 'a-z')
-	printf ',"first_running":%s,"first_step":%d,"first_result":"%s","first_msg":"%s","first_epoch":%d,"wide_pool":%s}\n' \
-		"$(first_alive && echo true || echo false)" "$FSTEP" "$FRES" "$(jesc "$(first_msg)")" "$(mtime "$FIRSTF")" "$([ "$C_WIDE" = 1 ] && echo true || echo false)"
+	printf ',"first_running":%s,"first_step":%d,"first_result":"%s","first_msg":"%s","first_epoch":%d,"wide_pool":%s,"helper":"%s","mem_avail_kb":%d}\n' \
+		"$(first_alive && echo true || echo false)" "$FSTEP" "$FRES" "$(jesc "$(first_msg)")" "$(mtime "$FIRSTF")" "$([ "$C_WIDE" = 1 ] && echo true || echo false)" \
+		"$(if [ "$HMODE" != ram ]; then echo disk; elif [ -x "$HRAM/ytbest-helper" ]; then echo ram; else echo none; fi)" "$(MA=$(mem_avail); case "$MA" in ''|*[!0-9]*) echo 0 ;; *) echo "$MA" ;; esac)"
 }
 
 do_selftest() {
 	echo "ytbest $VER"
+	[ "$PKG" = 1 ] && { helper_ensure; do_helper status; }
 	[ -f "$BC" ] && echo "blockcheck2: есть ($BC)" || echo "blockcheck2: НЕТ ($BC)"
 	echo "установка: $([ "$PKG" = 1 ] && echo "пакет (данные $BASE, помощники $LIBEXEC)" || echo "ручная ($BASE)")"
 	[ -s "$CANDF" ] && echo "кандидатов: $(grep -vcE '^[[:space:]]*(#|$)' "$CANDF") ($CANDF)" || echo "кандидатов: файл не найден"
@@ -1548,6 +1560,7 @@ do_blocktest() {
 	case "$BR" in ''|*[!0-9]*) echo "Попыток (-r) — число 4..12"; return 1 ;; esac
 	[ "$BR" -ge 4 ] && [ "$BR" -le 12 ] || { echo "Попыток (-r) — число 4..12"; return 1; }
 	[ -f "$BC" ] || { echo "Не найден $BC"; return 1; }
+	helper_ensure || return 1
 	[ -x "$UTLS" ] || { echo "Нет $UTLS"; return 1; }
 	[ -f "$AUTOLUA" ] || { echo "Нет $AUTOLUA — circular подключить нечем."; return 1; }
 	: > "$RUN/blk.new"
@@ -1686,6 +1699,84 @@ do_bg() {
 	return $RC
 }
 
+# ---------------------------------------------------------------- 1.4: помощник в оперативной памяти
+# Пакет ytbest-helper необязателен. Без него при первой нужде помощник скачивается с GitHub (выпуск v$VER)
+# в $RUN/helper (/tmp — оперативная память, после перезагрузки пусто), сверяется с суммой из пакета
+# ($SHARE/helpers.sha256) и запускается оттуда. Перед скачиванием — проверка свободной памяти.
+HSUM=${YTB_HSUM:-$SHARE/helpers.sha256}
+MEMINFO=${YTB_MEMINFO:-/proc/meminfo}
+H_NEED_MEM=40960   # КБ свободной памяти (MemAvailable), чтобы скачать и запускать помощника
+H_NEED_TMP=12288   # КБ свободного места в /tmp под файл и распаковку
+helper_goarch() {
+	A=$(sed -n "s/^DISTRIB_ARCH='\{0,1\}\([^']*\)'\{0,1\}$/\1/p" "${YTB_RELEASE:-/etc/openwrt_release}" 2>/dev/null | head -1)
+	case "$A" in
+		aarch64*) echo arm64 ;; arm_cortex-a[5789]*|arm_cortex-a1[2-7]*) echo arm ;;
+		mipsel*) echo mipsle ;; x86_64) echo amd64 ;; *) return 1 ;;
+	esac
+}
+mem_avail() { awk '/^MemAvailable:/ { print $2; f = 1 } END { if (!f) print 0 }' "$MEMINFO" 2>/dev/null; }
+tmp_avail() { df -k "$RUN" 2>/dev/null | awk 'NR == 2 { print $4 }'; }
+helper_links() { ln -sf ytbest-helper "$HRAM/utlscurl"; ln -sf ytbest-helper "$HRAM/ytsniff"; }
+helper_fetch() {
+	# $1 URL $2 файл. YTB_HELPER_SRC — каталог с готовыми файлами (тесты)
+	if [ -n "$YTB_HELPER_SRC" ]; then cp "$YTB_HELPER_SRC/${1##*/}" "$2" 2>/dev/null; return; fi
+	if command -v curl >/dev/null 2>&1 && [ "$(readlink -f "$(command -v curl)")" != "$(readlink -f "$UTLS")" ]; then
+		curl -fsSL --max-time 120 -o "$2" "$1"
+	elif command -v uclient-fetch >/dev/null 2>&1; then uclient-fetch -q -T 60 -O "$2" "$1"
+	else wget -q -T 60 -O "$2" "$1"; fi
+}
+helper_ensure() {
+	# 0 — помощник готов (на флеше или в памяти); иначе сообщение и 1
+	[ "$HMODE" = ram ] || return 0
+	H=$HRAM/ytbest-helper
+	GA=$(helper_goarch) || { echo "Помощник: для архитектуры '$(sed -n "s/^DISTRIB_ARCH=//p" "${YTB_RELEASE:-/etc/openwrt_release}" 2>/dev/null | tr -d "'")' сборки нет — поставьте пакет ytbest-helper, если он есть для вашего роутера."; return 1; }
+	WANT=$(awk -v f="ytbest-helper-$GA" '$2 == f || $2 == "*" f { print $1; exit }' "$HSUM" 2>/dev/null)
+	[ -n "$WANT" ] || { echo "Помощник: нет контрольной суммы ($HSUM) — переустановите пакет ytbest или поставьте ytbest-helper."; return 1; }
+	if [ -x "$H" ] && [ "$(sha256sum "$H" 2>/dev/null | cut -d' ' -f1)" = "$WANT" ]; then helper_links; return 0; fi
+	MA=$(mem_avail); TA=$(tmp_avail)
+	case "$MA" in ''|*[!0-9]*) MA=0 ;; esac; case "$TA" in ''|*[!0-9]*) TA=0 ;; esac
+	if [ "$MA" -lt "$H_NEED_MEM" ]; then
+		echo "Помощник: мало свободной памяти — $((MA / 1024)) МБ, нужно не меньше $((H_NEED_MEM / 1024)) МБ. Закройте лишнее или поставьте пакет ytbest-helper (на флеш)."
+		return 1
+	fi
+	[ "$TA" -ge "$H_NEED_TMP" ] || { echo "Помощник: в /tmp свободно $((TA / 1024)) МБ, нужно $((H_NEED_TMP / 1024)) МБ."; return 1; }
+	URL="${C_HURL:-https://github.com/pDDsh/ytbest/releases/download/v$VER}/ytbest-helper-$GA.gz"
+	mkdir -p "$HRAM" && chmod 700 "$HRAM"
+	rm -f "$H" "$HRAM/.dl" "$HRAM/.dl.gz"
+	echo "Помощника нет на флеше — скачиваю в оперативную память (~2 МБ; свободно $((MA / 1024)) МБ): $URL"
+	if ! helper_fetch "$URL" "$HRAM/.dl.gz" || [ ! -s "$HRAM/.dl.gz" ]; then
+		rm -f "$HRAM/.dl.gz"
+		echo "Помощник: скачать не удалось (нет доступа к github.com или выпуска v$VER). Поставьте пакет ytbest-helper."
+		return 1
+	fi
+	gunzip -c "$HRAM/.dl.gz" > "$HRAM/.dl" 2>/dev/null; rm -f "$HRAM/.dl.gz"
+	GOT=$(sha256sum "$HRAM/.dl" 2>/dev/null | cut -d' ' -f1)
+	if [ "$GOT" != "$WANT" ]; then
+		rm -f "$HRAM/.dl"; echo "Помощник: контрольная сумма НЕ совпала — файл удалён, запускать его нельзя."; return 1
+	fi
+	chmod 755 "$HRAM/.dl" && mv "$HRAM/.dl" "$H" && helper_links
+	echo "Помощник в памяти: $H ($(($(wc -c < "$H") / 1024)) КБ). После перезагрузки скачается снова; освободить сейчас: ytbest helper clean"
+	return 0
+}
+do_helper() {
+	case "$1" in
+		clean)
+			if [ "$HMODE" != ram ]; then echo "Помощник стоит пакетом на флеше ($LIBEXEC) — в памяти его нет."; return 0; fi
+			alive && { echo "Идёт задача ytbest ($(lock_what)) — дождитесь окончания."; return 1; }
+			first_alive && { echo "Идёт первый запуск — дождитесь окончания."; return 1; }
+			S=0; [ -f "$HRAM/ytbest-helper" ] && S=$(($(wc -c < "$HRAM/ytbest-helper") / 1024))
+			rm -f "$HRAM/ytbest-helper" "$HRAM/utlscurl" "$HRAM/ytsniff" "$HRAM/.dl" "$HRAM/.dl.gz"
+			echo "Помощник удалён из памяти (освобождено ~$S КБ). Скачается снова при следующей проверке или подборе." ;;
+		get) helper_ensure ;;
+		''|status)
+			if [ "$HMODE" != ram ]; then echo "Помощник: пакет ytbest-helper на флеше ($LIBEXEC)"
+			elif [ -x "$HRAM/ytbest-helper" ]; then echo "Помощник: в оперативной памяти ($HRAM, $(($(wc -c < "$HRAM/ytbest-helper") / 1024)) КБ)"
+			else echo "Помощник: не скачан (скачается в память при первой проверке или подборе)"; fi
+			echo "Свободно памяти: $(($(mem_avail) / 1024)) МБ (нужно для скачивания: $((H_NEED_MEM / 1024)) МБ)" ;;
+		*) echo "ytbest helper [status|get|clean]"; return 1 ;;
+	esac
+}
+
 # ---------------------------------------------------------------- 1.4: первый запуск — с нуля, два шага
 # Шаг 1: подбор для сайта www.youtube.com (+ сохранённые узлы), вставка блока. Шаг 2: прослушка узлов видео,
 # подбор под них, вставка, эталон check. Ведущий процесс (_first) замок не держит: каждый шаг берёт его сам.
@@ -1723,6 +1814,7 @@ do_first() {
 	done
 	[ -z "$FT" ] || num_in "$FT" 30 900 || { echo "Время (-t) — число секунд 30..900"; return 1; }
 	[ -f "$BC" ] || { echo "Не найден blockcheck2 ($BC) — установлен ли Zapret2?"; return 1; }
+	helper_ensure || return 1
 	[ -x "$UTLS" ] || { echo "Нет $UTLS — подбор работает только с отпечатком браузера."; return 1; }
 	[ -f "$CONF" ] || { echo "Нет $CONF — установлен ли Zapret2?"; return 1; }
 	if ! conf_awk list 2>/dev/null | grep -q '	1$'; then
@@ -1944,6 +2036,7 @@ case "$1" in
 		do_check "$@" ;;
 	fix) shift; do_fix "$@" ;;
 	first) shift; do_first "$@" ;;
+	helper) shift; do_helper "$@" ;;
 	_first) shift; do_firstrun "$@" ;;
 	apply) shift; take_lock apply || { busy_msg; exit 1; }; trap 'release_lock' EXIT
 		trap '[ -f "$RUN/apply.inserted" ] && echo "Прервано после вставки блока — автооткат не выполнен. Вернуть как было: ytbest undo"; exit 1' INT TERM HUP

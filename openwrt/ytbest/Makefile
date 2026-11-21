@@ -14,7 +14,6 @@ define Package/ytbest
   CATEGORY:=Network
   TITLE:=YouTube circular strategy finder for Zapret2
   URL:=https://github.com/pDDsh/ytbest
-  DEPENDS:=+ytbest-helper
   PKGARCH:=all
 endef
 
@@ -22,6 +21,9 @@ define Package/ytbest/description
   ytbest finds and maintains a Zapret2 circular strategy block for YouTube:
   check (is the strategy alive), fix (emergency search with blockcheck2),
   blocktest, apply/undo with config backups, crash recovery of Zapret2.
+  The helper (uTLS Chrome fingerprint, SNI sniffer) is optional: install
+  ytbest-helper to keep it on flash, otherwise ytbest downloads it from the
+  GitHub release into RAM (/tmp) and verifies the SHA-256 shipped here.
 endef
 
 define Package/ytbest/conffiles
@@ -37,6 +39,7 @@ define Package/ytbest/install
 	$(INSTALL_DATA) ./files/candidates.txt $(1)/usr/share/ytbest/candidates.txt
 	$(INSTALL_DATA) ./files/candidates.extra.txt $(1)/usr/share/ytbest/candidates.extra.txt
 	$(INSTALL_DATA) ./files/candidates.wide.txt $(1)/usr/share/ytbest/candidates.wide.txt
+	$(INSTALL_DATA) ./files/helpers.sha256 $(1)/usr/share/ytbest/helpers.sha256
 	$(INSTALL_CONF) ./files/ytbest.config $(1)/etc/config/ytbest
 	$(INSTALL_BIN) ./files/ytbest.init $(1)/etc/init.d/ytbest
 	$(INSTALL_DATA) ./files/ytbest.keep $(1)/lib/upgrade/keep.d/ytbest

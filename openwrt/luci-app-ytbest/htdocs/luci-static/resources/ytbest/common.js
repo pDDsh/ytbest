@@ -29,6 +29,7 @@ var callRecover = rpc.declare({ object: 'luci.ytbest', method: 'recover', params
 var callSettings = rpc.declare({ object: 'luci.ytbest', method: 'settings_applied' });
 var callCleanup = rpc.declare({ object: 'luci.ytbest', method: 'cleanup_old' });
 var callFirst = rpc.declare({ object: 'luci.ytbest', method: 'first_start' });
+var callHelperClean = rpc.declare({ object: 'luci.ytbest', method: 'helper_clean' });
 
 var CSS = [
 	'.ytb-banner{border-radius:6px;padding:12px 16px;margin:0 0 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}',
@@ -170,7 +171,7 @@ var Common = baseclass.extend({
 	hm: hm, dmhm: dmhm, shortHost: shortHost, isGv: isGv, snOf: snOf, baseFor: baseFor,
 	callStatus: callStatus, callBackups: callBackups, callCurrent: callCurrent, callPartial: callPartial,
 	callCheck: callCheck, callFix: callFix, callBlocktest: callBlocktest, callApply: callApply, callUndo: callUndo,
-	callNodes: callNodes, callStop: callStop, callRecover: callRecover, callSettings: callSettings, callCleanup: callCleanup, callFirst: callFirst,
+	callNodes: callNodes, callStop: callStop, callRecover: callRecover, callSettings: callSettings, callCleanup: callCleanup, callFirst: callFirst, callHelperClean: callHelperClean,
 	notify: notify, fail: fail,
 
 	css: injectCSS,

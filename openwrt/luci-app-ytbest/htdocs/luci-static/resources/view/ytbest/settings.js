@@ -79,7 +79,15 @@ return view.extend({
 		var maint = E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('Обслуживание')),
 			E('p', { 'class': 'ytb-muted' }, _('ytbest %s · %s · аварийных восстановлений Zapret2 смотрите в /etc/ytbest/recover.log.').format(st.version || '?', st.pkg ? _('установлен пакетом') : _('ручная установка'))),
+			E('p', {}, [ _('Помощник (отпечаток Chrome и поиск узлов): '), {
+				disk: _('пакет ytbest-helper на флеше'),
+				ram: _('в оперативной памяти (скачан с GitHub, после перезагрузки скачается снова)'),
+				none: _('не скачан — скачается в память при первой проверке или подборе')
+			}[st.helper] || '?', st.mem_avail_kb ? _(' · свободно памяти %d МБ').format(Math.floor(st.mem_avail_kb / 1024)) : '' ]),
 			E('div', { 'class': 'ytb-btns' }, [
+				st.helper == 'ram' ? E('button', { 'class': 'btn', disabled: yc.busy(st) ? '' : null, click: ui.createHandlerFn(this, function() {
+					return yc.callHelperClean().then(function(res) { yc.notify(res); }).catch(yc.fail);
+				}) }, _('Освободить память (удалить помощника из /tmp)')) : '',
 				E('button', { 'class': 'btn', click: ui.createHandlerFn(this, function() {
 					return yc.confirm(_('Удалить старые файлы 1.3'), _('Удалить скрипт и бинарники ручной установки из /root/ytbest (~8 МБ флеша)? Данные 1.3 уже перенесены в /etc/ytbest; сами данные в /root/ytbest останутся.'), _('Удалить'), 'cbi-button-negative', function() {
 						yc.callCleanup().then(function(res) { yc.notify(res); }).catch(yc.fail);

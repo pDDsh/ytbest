@@ -166,6 +166,32 @@ O=$(pk cleanup-old --all); [ ! -d "$P/old" ] && ok "cleanup-old --all" || bad "c
 rm -f "$P/old/MOVED"; mkdir -p "$P/old"; O=$(pk cleanup-old); echo "$O" | grep -q 'ещё не перенесены' && ok "cleanup-old: refused before migration" || bad "cleanup-old early" "$O"
 O=$(run cleanup-old); echo "$O" | grep -q 'только для установки пакетом' && ok "cleanup-old: refused for manual install" || bad "cleanup-old manual" "$O"
 
+# 8b. helper in RAM (package without ytbest-helper): download, checksum, memory check, clean
+HS=$P/hsrc; mkdir -p "$HS"; rm -rf "$YTB_RUN/helper"
+printf '#!/bin/sh\necho "fake-helper $(basename "$0") $*"\n' > "$HS/ytbest-helper-arm64"; chmod 755 "$HS/ytbest-helper-arm64"
+gzip -c "$HS/ytbest-helper-arm64" > "$HS/ytbest-helper-arm64.gz"
+( cd "$HS" && sha256sum ytbest-helper-arm64 ) > "$P/share/helpers.sha256"
+echo "DISTRIB_ARCH='aarch64_cortex-a53'" > "$P/release"; printf 'MemTotal: 500000 kB\nMemAvailable: 300000 kB\n' > "$P/meminfo"
+export YTB_HELPER_SRC=$HS YTB_RELEASE=$P/release YTB_MEMINFO=$P/meminfo
+O=$(pk helper); echo "$O" | grep -q 'не скачан' && echo "$O" | grep -q 'Свободно памяти: 292 МБ' && ok "helper: status not downloaded, free RAM shown" || bad "helper status" "$O"
+printf 'MemAvailable: 20000 kB\n' > "$P/meminfo"
+O=$(pk helper get); echo "$O" | grep -q 'мало свободной памяти — 19 МБ, нужно не меньше 40 МБ' && [ ! -e "$YTB_RUN/helper/ytbest-helper" ] && ok "helper: refused on low RAM" || bad "helper low mem" "$O"
+printf 'MemAvailable: 300000 kB\n' > "$P/meminfo"
+O=$(pk helper get); echo "$O" | grep -q 'скачиваю в оперативную память' && [ -x "$YTB_RUN/helper/ytbest-helper" ] && [ "$("$YTB_RUN/helper/utlscurl" x)" = "fake-helper utlscurl x" ] \
+	&& ok "helper: downloaded to RAM, checksum ok, utlscurl/ytsniff links" || bad "helper get" "$O"
+O=$(pk helper get); ! echo "$O" | grep -q 'скачиваю' && ok "helper: cached, no second download" || bad "helper cached" "$O"
+[ "$(pk status --json | J helper)" = ram ] && ok "status --json: helper=ram" || bad "helper json" "$(pk status --json)"
+echo tampered >> "$YTB_RUN/helper/ytbest-helper"; O=$(pk helper get); echo "$O" | grep -q 'скачиваю' && [ "$("$YTB_RUN/helper/ytsniff")" = "fake-helper ytsniff " ] && ok "helper: tampered copy re-downloaded" || bad "helper tamper" "$O"
+pk helper clean >/dev/null; echo "evil" | gzip > "$HS/ytbest-helper-arm64.gz"
+O=$(pk helper get); echo "$O" | grep -q 'контрольная сумма НЕ совпала' && [ ! -e "$YTB_RUN/helper/ytbest-helper" ] && [ ! -e "$YTB_RUN/helper/.dl" ] && ok "helper: wrong checksum refused and removed" || bad "helper bad sum" "$O"
+rm -f "$HS/ytbest-helper-arm64.gz"; O=$(pk helper get); echo "$O" | grep -q 'скачать не удалось' && ok "helper: download failure reported" || bad "helper no src" "$O"
+echo "DISTRIB_ARCH='powerpc_464fp'" > "$P/release"; O=$(pk helper get); echo "$O" | grep -q "архитектуры 'powerpc_464fp' сборки нет" && ok "helper: unknown arch" || bad "helper arch" "$O"
+echo "DISTRIB_ARCH='aarch64_cortex-a53'" > "$P/release"; gzip -c "$HS/ytbest-helper-arm64" > "$HS/ytbest-helper-arm64.gz"
+O=$(pk check -n 3); echo "$O" | grep -q 'скачиваю в оперативную память' && ok "check: downloads helper first" || bad "check helper" "$O"
+O=$(pk helper clean); echo "$O" | grep -q 'удалён из памяти' && [ ! -e "$YTB_RUN/helper/ytbest-helper" ] && [ "$(pk status --json | J helper)" = none ] && ok "helper clean: removed, json none" || bad "helper clean" "$O"
+mkdir -p "$P/libexec"; cp "$HS/ytbest-helper-arm64" "$P/libexec/ytbest-helper"; O=$(pk helper); echo "$O" | grep -q 'пакет ytbest-helper на флеше' && [ "$(pk status --json | J helper)" = disk ] && ok "helper: package on flash wins" || bad "helper disk" "$O"
+rm -f "$P/libexec/ytbest-helper"; unset YTB_HELPER_SRC YTB_RELEASE YTB_MEMINFO
+
 # 9. first launch (ytbest first) and start without nodes
 first_done() { i=0; while [ $i -lt 600 ]; do [ -f "$YTB_RUN/first.pid" ] && kill -0 "$(cat "$YTB_RUN/first.pid")" 2>/dev/null || return 0; sleep 2; i=$((i + 2)); done; return 1; }
 reset; rm -f "$YTB_BASE/nodes.txt" "$YTB_BASE/nodes.prev.txt"
