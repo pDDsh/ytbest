@@ -991,7 +991,7 @@ do_fix() {
 	trap 'release_lock' EXIT; trap 'release_lock; exit 1' INT TERM
 	: > "$RUN/nodes.rank"
 	if [ $SKIP = 0 ]; then
-		echo "state=running kind=fix mode=sniff cnt=0 total=0 est_min=$((SEC / 60 + 18)) started=$(date +%s)" > "$STATUS"
+		echo "state=running kind=fix mode=sniff cnt=0 total=0 est_min=$((SEC / 60 + 18)) started=$(date +%s) sec=$SEC" > "$STATUS"
 		echo "1/2. Слушаю $SEC с, куда ходит YouTube. ПРЯМО СЕЙЧАС включите видео на ПК или айфоне"
 		echo "     (даже если не грузится — попытки соединений тоже видно)."
 		do_nodes "$SEC" > "$RUN/fix.sniff.txt" 2>&1
@@ -1379,13 +1379,14 @@ do_undo() {
 # ---------------------------------------------------------------- команды
 st_parse() {
 	# key=value из $STATUS без source (1.3)
-	state=""; cnt=0; total=0; mode=""; node=""; est_min=0; started=0; kind=""; rc=""
+	state=""; cnt=0; total=0; mode=""; node=""; est_min=0; started=0; kind=""; rc=""; ssec=""
 	[ -f "$STATUS" ] || return 1
 	for kv in $(head -1 "$STATUS" | tr -cd 'A-Za-z0-9_=. ~+-'); do
 		case "$kv" in state=*) state=${kv#*=} ;; cnt=*) cnt=${kv#*=} ;; total=*) total=${kv#*=} ;; mode=*) mode=${kv#*=} ;;
-			node=*) node=${kv#*=} ;; est_min=*) est_min=${kv#*=} ;; started=*) started=${kv#*=} ;; kind=*) kind=${kv#*=} ;; rc=*) rc=${kv#*=} ;; esac
+			node=*) node=${kv#*=} ;; est_min=*) est_min=${kv#*=} ;; started=*) started=${kv#*=} ;; kind=*) kind=${kv#*=} ;; rc=*) rc=${kv#*=} ;; sec=*) ssec=${kv#*=} ;; esac
 	done
 	case "$cnt" in ''|*[!0-9]*) cnt=0 ;; esac; case "$total" in ''|*[!0-9]*) total=0 ;; esac; case "$started" in ''|*[!0-9]*) started=0 ;; esac
+	case "$ssec" in ''|*[!0-9]*) ssec=$C_SNSEC ;; esac
 	case "$est_min" in ''|*[!0-9]*) est_min=0 ;; esac; case "$rc" in *[!0-9]*) rc="" ;; esac
 	return 0
 }
@@ -1480,9 +1481,9 @@ status_json() {
 	# 1.4: первый запуск — шаг (0 не было, 1–2 идёт, 9 конец), итог run|ok|fail|stop, текст
 	FSTEP=$(first_get step); case "$FSTEP" in 1|2|9) ;; *) FSTEP=0 ;; esac
 	FRES=$(first_get result | tr -cd 'a-z')
-	printf ',"first_running":%s,"first_step":%d,"first_result":"%s","first_msg":"%s","first_epoch":%d,"wide_pool":%s,"helper":"%s","mem_avail_kb":%d}\n' \
+	printf ',"first_running":%s,"first_step":%d,"first_result":"%s","first_msg":"%s","first_epoch":%d,"wide_pool":%s,"helper":"%s","mem_avail_kb":%d,"sniff_sec":%d}\n' \
 		"$(first_alive && echo true || echo false)" "$FSTEP" "$FRES" "$(jesc "$(first_msg)")" "$(mtime "$FIRSTF")" "$([ "$C_WIDE" = 1 ] && echo true || echo false)" \
-		"$(if [ "$HMODE" != ram ]; then echo disk; elif [ -x "$HRAM/ytbest-helper" ]; then echo ram; else echo none; fi)" "$(MA=$(mem_avail); case "$MA" in ''|*[!0-9]*) echo 0 ;; *) echo "$MA" ;; esac)"
+		"$(if [ "$HMODE" != ram ]; then echo disk; elif [ -x "$HRAM/ytbest-helper" ]; then echo ram; else echo none; fi)" "$(MA=$(mem_avail); case "$MA" in ''|*[!0-9]*) echo 0 ;; *) echo "$MA" ;; esac)" "${ssec:-$C_SNSEC}"
 }
 
 do_selftest() {

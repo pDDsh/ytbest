@@ -232,6 +232,17 @@ var Common = baseclass.extend({
 				E('div', { 'class': 'ytb-btns' }, btns)
 			]));
 		}
+		if (st.running && (st.phase == 'sniff' || st.kind == 'nodes')) {
+			var left = Math.max(0, (st.started || st.now) + (st.sniff_sec || 120) - st.now);
+			out.push(E('div', { 'class': 'ytb-banner ytb-yellow' }, [
+				E('div', {}, [
+					E('div', { 'class': 'ytb-kicker' }, _('Поиск узлов видео')),
+					E('div', { 'class': 'ytb-title' }, left > 0 ? _('Включите видео YouTube на ПК или айфоне прямо сейчас — осталось %d:%02d').format(Math.floor(left / 60), left % 60)
+						: _('Время вышло — видео можно выключить. Дальше всё идёт само.')),
+					E('div', {}, _('Разные ролики, можно 4K и шортсы. Даже если видео не грузится — попытки соединений тоже видно.'))
+				])
+			]));
+		}
 		if (st.first_running) {
 			var ask = st.first_step == 2 && /ВКЛЮЧИТЕ/.test(st.first_msg || '');
 			out.push(E('div', { 'class': 'ytb-banner ' + (ask ? 'ytb-yellow' : 'ytb-blue') }, [
@@ -288,7 +299,7 @@ var Common = baseclass.extend({
 		case 'first': return self.startFirst(view);
 		case 'check_save': return self.act(callCheck(20, 1), view);
 		case 'check': return self.act(callCheck(20, 0), view);
-		case 'fix': return self.confirm(_('Подобрать блок'), _('Zapret2 будет выключен ~20–25 мин: YouTube и Discord в доме не работают. Первые 2 минуты включите видео на ПК или айфоне — так находятся узлы.'), _('Подобрать'), 'cbi-button-action', function() { self.act(callFix(1), view); });
+		case 'fix': return self.confirm(_('Подобрать блок'), _('Zapret2 будет выключен ~20–25 мин: YouTube и Discord в доме не работают. Сразу после запуска появится жёлтая плашка с отсчётом: пока она висит (~2 мин), смотрите видео на ПК или айфоне — так находятся узлы.'), _('Подобрать'), 'cbi-button-action', function() { self.act(callFix(1), view); });
 		case 'blocktest': return self.act(callBlocktest('last'), view);
 		case 'apply': return self.confirm(_('Применить блок'), _('Будет сделана копия конфига Zapret2, вставлена секция «ytbest», Zapret2 перезапущен; замер до и после, при ухудшении — автооткат.'), _('Применить'), 'cbi-button-action', function() { self.act(callApply('last'), view); });
 		case 'goto_block': location.href = L.url('admin/services/ytbest/block'); return Promise.resolve();
