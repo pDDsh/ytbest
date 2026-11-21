@@ -1,0 +1,122 @@
+# Тесты (BusyBox-mock, rpcd-плагин с настоящим jshn, синтаксис JS) и сборка пакетов в OpenWrt SDK.
+# .ipk — SDK 24.10 (основной выпуск), .apk — SDK 25.12 (экспериментально, на устройстве не проверено).
+# Тег v* — выпуск в GitHub Releases с пакетами.
+name: build
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/helper/go.mod
+          cache-dependency-path: src/helper/go.sum
+      - name: Tools (busybox, jshn from libubox)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq busybox-static cmake libjson-c-dev >/dev/null
+          git clone -q --depth 1 https://github.com/openwrt/libubox.git /tmp/libubox
+          cd /tmp/libubox && cmake -DBUILD_LUA=OFF -DBUILD_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=/usr . >/dev/null && make -j"$(nproc)" >/dev/null
+          sudo make install >/dev/null && sudo ldconfig
+          sudo mkdir -p /usr/share/libubox && sudo cp sh/jshn.sh /usr/share/libubox/
+      - name: Go vet + build helper
+        run: cd src/helper && go vet ./... && go build ./...
+      - name: LuCI JS syntax, JSON
+        run: |
+          for f in openwrt/luci-app-ytbest/htdocs/luci-static/resources/ytbest/*.js openwrt/luci-app-ytbest/htdocs/luci-static/resources/view/ytbest/*.js; do
+            node -e "new Function(require('fs').readFileSync('$f','utf8'))" || exit 1
+          done
+          for f in openwrt/luci-app-ytbest/root/usr/share/*/*/*.json; do python3 -m json.tool "$f" >/dev/null || exit 1; done
+      - name: Shell syntax
+        run: |
+          busybox sh -n ytbest.sh
+          busybox sh -n openwrt/luci-app-ytbest/root/usr/libexec/rpcd/luci.ytbest
+          busybox sh -n openwrt/ytbest/files/ytbest.init
+      - name: Mock tests 1.3
+        run: sh tests/mock/edge13.sh
+      - name: Mock tests 1.4
+        run: sh tests/mock/edge14.sh
+      - name: rpcd plugin
+        run: sh tests/mock/rpcd.sh
+
+  packages:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: aarch64_cortex-a53, sdk: 24.10.8, goarch: arm64, fmt: ipk }
+          - { arch: aarch64_generic, sdk: 24.10.8, goarch: arm64, fmt: ipk }
+          - { arch: arm_cortex-a7_neon-vfpv4, sdk: 24.10.8, goarch: arm, fmt: ipk }
+          - { arch: mipsel_24kc, sdk: 24.10.8, goarch: mipsle, fmt: ipk }
+          - { arch: x86_64, sdk: 24.10.8, goarch: amd64, fmt: ipk }
+          - { arch: aarch64_cortex-a53, sdk: 25.12.6, goarch: arm64, fmt: apk, experimental: true }
+    continue-on-error: ${{ matrix.experimental == true }}
+    name: ${{ matrix.arch }} ${{ matrix.sdk }} (${{ matrix.fmt }})
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/helper/go.mod
+          cache-dependency-path: src/helper/go.sum
+      - name: Prepare feed (script + Go helper)
+        run: sh openwrt/prepare.sh ${{ matrix.goarch }}
+      - name: Build in OpenWrt SDK
+        uses: openwrt/gh-action-sdk@v9
+        env:
+          CONTAINER: openwrt/sdk
+          ARCH: ${{ matrix.arch }}-${{ matrix.sdk }}
+          FEED_DIR: ${{ github.workspace }}/openwrt
+          FEEDNAME: ytbest
+          PACKAGES: ytbest-helper ytbest luci-app-ytbest
+          NO_DEFAULT_FEEDS: 1
+          NO_REFRESH_CHECK: 1
+          NO_SHFMT_CHECK: 1
+          V: s
+      - name: Collect
+        run: |
+          mkdir -p out
+          find bin/packages -path '*/ytbest/*' \( -name '*.ipk' -o -name '*.apk' \) -exec cp {} out/ \;
+          ls -l out
+          test -n "$(ls out)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ytbest-${{ matrix.arch }}-${{ matrix.sdk }}-${{ matrix.fmt }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: packages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist
+      - name: Flatten
+        run: |
+          mkdir -p rel
+          for d in dist/*; do
+            case "$d" in *-apk) for f in "$d"/*; do cp "$f" "rel/experimental-25.12-$(basename "$f")"; done ;; *) cp "$d"/* rel/ ;; esac
+          done
+          ls -l rel
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: rel/*
+          body: |
+            .ipk — OpenWrt 24.10 (opkg). Файлы `experimental-25.12-*.apk` — OpenWrt 25.12, на устройстве не проверялись.
+            Установка и проверка на роутере: docs/install-1.4.md

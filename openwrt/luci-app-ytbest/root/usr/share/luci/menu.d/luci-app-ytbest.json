@@ -1,0 +1,44 @@
+{
+	"admin/services/ytbest": {
+		"title": "YouTube (ytbest)",
+		"order": 90,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-ytbest" ]
+		}
+	},
+	"admin/services/ytbest/overview": {
+		"title": "Обзор",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "ytbest/overview"
+		}
+	},
+	"admin/services/ytbest/search": {
+		"title": "Подбор",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "ytbest/search"
+		}
+	},
+	"admin/services/ytbest/block": {
+		"title": "Блок и откат",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "ytbest/block"
+		}
+	},
+	"admin/services/ytbest/settings": {
+		"title": "Настройки",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "ytbest/settings"
+		}
+	}
+}

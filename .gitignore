@@ -20,3 +20,5 @@ tests/mock/base/recover.log
 openwrt/ytbest-helper/files/
 bin/
 logs/
+openwrt/ytbest/files/ytbest.sh
+openwrt/ytbest/files/candidates*.txt
