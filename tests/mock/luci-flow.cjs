@@ -96,7 +96,7 @@ const homeSource = join(__dirname, '../../openwrt/luci-app-ytbest/htdocs/luci-st
 const home = vm.runInNewContext('String.prototype.format = function (value) { return this.replace(/%[sd]/, value); };\n' +
 	'(function () {' + readFileSync(homeSource, 'utf8') + '})()', {
 	view: { extend: value => value },
-	yc: { ...common, mobileNav: () => '' },
+	yc: { ...common, mobileNav: () => '', themeButton: () => '' },
 	ui: { createHandlerFn: (_, callback) => callback },
 	L: { url: route => route },
 	E: (tag, attributes, children) => ({ tag, attributes, children }),
@@ -114,27 +114,39 @@ const healthy = elements(home.ytbDraw({ st: status, last: audit }));
 const byClass = (nodes, name) => nodes.find(node => (node.attributes?.class || '').split(' ').includes(name));
 const mainAction = nodes => nodes.filter(node => node.tag === 'button' && (node.attributes?.class || '').split(' ').includes('ytb-primary'));
 assert.equal(mainAction(healthy).length, 1);
-assert.equal(mainAction(healthy)[0].children, 'Проверить текущую стратегию');
-assert.match(elements(byClass(healthy, 'ytb-manual-action')).find(node => node.tag === 'button').children, /Видео не работает/);
+assert.equal(mainAction(healthy)[0].children, 'Проверить · ~1 мин');
+assert.ok(healthy.some(node => node.children === 'Проблема только на iPhone'));
+assert.ok(healthy.some(node => node.children === 'Полный подбор'));
+assert.ok(healthy.some(node => node.children === 'Проверка роутера'));
+assert.ok(healthy.some(node => node.children === 'Видео на iPhone'));
 const metrics = byClass(healthy, 'ytb-measurements');
 assert.equal(metrics.tag, 'details');
 assert.equal(metrics.attributes.open, undefined);
 assert.ok(elements(metrics).some(node => node.children === '45%'));
-const guide = byClass(healthy, 'ytb-guide');
-assert.equal(elements(guide).filter(node => node.tag === 'li').length, 4);
 const poor = elements(home.ytbDraw({ st: { ...status, last_check_verdict: 'bad' }, last: audit.replace('v=ok', 'v=bad') }));
 assert.equal(mainAction(poor)[0].children, 'Подобрать новую стратегию');
-assert.equal(byClass(poor, 'ytb-manual-action'), undefined);
-const iphoneResult = elements(home.ytbDraw({ st: { ...status, apply_epoch: 12 }, last: audit }));
-assert.deepEqual(iphoneResult.filter(node => node.tag === 'select').map(node => node.attributes.id), ['ytb-iphone-result']);
+const afterApply = { ...status, apply_epoch: 12, kind: 'apply', state: 'done', rc: 0 };
+const iphoneResult = elements(home.ytbDraw({ st: afterApply, last: audit, current: 'ytbest_20261122_172039' }));
+assert.equal(mainAction(iphoneResult)[0].children, 'Видео работает');
+assert.ok(iphoneResult.some(node => node.children === 'Есть проблема'));
+assert.ok(iphoneResult.some(node => node.children === 'Вернуть прежние настройки'));
+assert.ok(iphoneResult.some(node => node.children === 'Активная стратегия: ytbest_20261122_172039'));
+assert.equal(iphoneResult.some(node => node.tag === 'select'), false);
 const edited = elements(home.ytbDraw({ st: { ...status, apply_epoch: 12, apply_conflict: true }, last: audit }));
-assert.ok(edited.some(node => node.tag === 'button' && node.children === 'Подготовить стратегию для iPhone' && !node.attributes.disabled));
-assert.equal(edited.some(node => node.tag === 'select'), false);
+assert.ok(edited.some(node => node.tag === 'button' && node.children === 'Проблема только на iPhone' && !node.attributes.disabled));
+assert.equal(byClass(edited, 'ytb-measurements'), undefined);
 const checking = elements(home.ytbDraw({ st: { ...status, ...timing, running: true, kind: 'check' }, last: audit }));
 assert.ok(checking.some(node => typeof node.children === 'string' && node.children.includes('осталось примерно 35 с')));
+assert.equal(checking.filter(node => node.tag === 'button').length, 0);
+assert.equal(byClass(checking, 'ytb-measurements'), undefined);
 const finished = elements(home.ytbDraw({ st: { ...status, kind: 'check', rc: 0, check_elapsed_sec: 68 }, last: audit }));
 assert.ok(finished.some(node => node.children === 'Автопроверка заняла 68 с.'));
-console.log('14 homepage layout assertions passed');
+const restored = elements(home.ytbDraw({ st: { ...afterApply, rc: 1 }, log: 'Вернул. Новый блок не вставлен.', current: 'old' }));
+assert.ok(restored.some(node => node.children === 'Прежняя стратегия восстановлена'));
+assert.ok(restored.some(node => node.children === 'Активная стратегия: old'));
+const searchActive = elements(home.ytbDraw({st: { ...status, running: true, kind: 'fix', zapret_stopped_by_ytbest: true }}));
+assert.equal(searchActive.filter(node => node.children === 'Остановить и вернуть Zapret2').length,1);
+console.log('24 homepage layout assertions passed');
 
 const searchSource = join(__dirname, '../../openwrt/luci-app-ytbest/htdocs/luci-static/resources/view/ytbest/search.js');
 const search = vm.runInNewContext('String.prototype.format = function (...a) { let i=0; return this.replace(/%s/g, () => a[i++]); };' +

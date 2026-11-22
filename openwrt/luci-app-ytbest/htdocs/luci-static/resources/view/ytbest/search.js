@@ -116,7 +116,7 @@ return view.extend({
 		]);
 
 		var rep = [];
-		if (d.report) {
+		if (d.report && !st.running && !st.first_running) {
 			var acc = /blockcheck2 ПРИНЯЛ/.test(d.report) ? yc.pill('ytb-ok', _('да')) : /НЕ запустил тест блока|НЕ распознал/.test(d.report) ? yc.pill('ytb-bad', _('нет')) : yc.pill('ytb-unk', _('не проверялось'));
 			var verdict = /^Разница в пределах шума/m.test(d.report) ? _('В этом замере новая стратегия не показала заметного улучшения.') :
 				/^Текущий блок НЕ хуже/m.test(d.report) ? _('По этому замеру лучше оставить текущую стратегию.') :
