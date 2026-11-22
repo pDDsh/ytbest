@@ -49,19 +49,57 @@ var CSS = [
 	'.ytb-pill{display:inline-block;border-radius:10px;padding:0 8px;font-size:.88em;font-weight:600;white-space:nowrap}',
 	'.ytb-ok{background:#dff3e3;color:#17652b}.ytb-bad{background:#fbe0dd;color:#9b1c10}',
 	'.ytb-weak{background:#fff1c2;color:#6b5000}.ytb-unk{background:#eceef1;color:#555}',
-	'.ytb-pre{white-space:pre-wrap;word-break:break-word;font-family:monospace;font-size:12px;background:#f6f7f9;border:1px solid #e1e4e8;border-radius:4px;padding:8px;max-height:420px;overflow:auto;color:#222}',
+	'.ytb-pre{white-space:pre-wrap;overflow-wrap:anywhere;font-family:monospace;font-size:12px;line-height:1.6;background:color-mix(in srgb,currentColor 5%,transparent);border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:7px;padding:12px;max-height:360px;overflow:auto;color:inherit}',
 	'.ytb-diff-add{background:#dff3e3;color:#17652b}.ytb-diff-del{background:#fbe0dd;color:#9b1c10}',
 	'.ytb-bars{display:flex;gap:10px;align-items:flex-end;height:100px}',
 	'.ytb-bars>div{flex:0 0 48px;text-align:center;font-size:11px}',
 	'.ytb-bars>div>span{display:block;border-radius:3px;margin-bottom:3px}',
-	'.ytb-heat td{text-align:center;font-family:monospace;font-size:12px;padding:3px 6px!important}',
-	'.ytb-heat td.ytb-strat{text-align:left;white-space:nowrap}',
+	'.ytb-heat td{text-align:center;font-family:monospace;font-size:12px;padding:6px 10px!important}',
+	'.ytb-heat td.ytb-strat{text-align:left;min-width:16rem;overflow-wrap:anywhere}',
+	'.ytb-heat .ytb-score{display:inline-block;min-width:3.7ch;padding:1px 5px;font-variant-numeric:tabular-nums;border-radius:4px;border-inline-start:3px solid var(--ytb-score-accent,#687485);background:color-mix(in srgb,var(--ytb-score-accent,#687485) 14%,transparent);color:inherit}',
+	'.ytb-score-good{--ytb-score-accent:#359669}.ytb-score-fair{--ytb-score-accent:#ba8735}.ytb-score-poor{--ytb-score-accent:#c95b63}',
 	'.ytb-progress{height:10px;background:#e6e9ee;border-radius:5px;overflow:hidden;margin:8px 0}',
 	'.ytb-progress>div{height:100%;background:#2a6fd6}',
 	'.ytb-btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}',
 	'.ytb-mnav{display:none;margin-bottom:10px;width:100%}',
 	'@media (max-width:600px){.ytb-mnav{display:block}}',
-	'.ytb-mono{font-family:monospace}'
+	'.ytb-mono{font-family:monospace}',
+	'.ytb-shell{--ytb-line:color-mix(in srgb,currentColor 17%,transparent);--ytb-surface:color-mix(in srgb,currentColor 3.5%,transparent);box-sizing:border-box;width:min(100%,74rem);margin:0 auto 24px;min-width:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}',
+	'.ytb-home{width:min(100%,63rem);padding-top:12px}',
+	'.ytb-shell h2,.ytb-shell h3,.ytb-shell h4{color:inherit;line-height:1.25}',
+	'.ytb-shell h3{font-size:1.2rem;margin:0 0 6px}',
+	'.ytb-shell p{margin:0 0 10px}',
+	'.ytb-shell .ytb-muted{opacity:1;color:inherit}',
+	'.ytb-shell .ytb-red,.ytb-shell .ytb-yellow,.ytb-shell .ytb-blue,.ytb-shell .ytb-grey,.ytb-shell .ytb-green{background:var(--ytb-surface);border-color:var(--ytb-line);color:inherit}',
+	'.ytb-shell .table .th,.ytb-shell .table .td{color:inherit;border-color:var(--ytb-line)}',
+	'.ytb-shell .table .th,.ytb-shell .table .table-titles{background:var(--ytb-surface);color:inherit}',
+	'.ytb-shell summary{cursor:pointer;padding:8px 0;font-weight:650}',
+	'.ytb-shell .btn:focus-visible,.ytb-shell select:focus-visible,.ytb-shell summary:focus-visible,.ytb-shell a:focus-visible{outline:2px solid currentColor;outline-offset:3px}',
+	'.ytb-panel,.ytb-shell .ytb-action-card,.ytb-shell .ytb-details{box-sizing:border-box;min-width:0;border:1px solid var(--ytb-line);background:var(--ytb-surface);border-radius:12px;padding:18px 20px;color:inherit;margin:0 0 14px}',
+	'.ytb-home-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 18px}',
+	'.ytb-home-head h2{margin:0 0 2px;font-size:clamp(25px,4vw,34px);letter-spacing:-.03em}',
+	'.ytb-status-heading{display:flex;gap:10px;align-items:center;margin-bottom:8px}',
+	'.ytb-status-heading h3{font-size:clamp(19px,3vw,25px);margin:0}',
+	'.ytb-status-icon{display:grid;place-items:center;flex:0 0 32px;height:32px;border-radius:8px;font-size:19px;font-weight:700;line-height:1}',
+	'.ytb-status-score{display:flex;flex-wrap:wrap;gap:12px 28px;margin:14px 0 10px;padding-top:12px;border-top:1px solid var(--ytb-line)}',
+	'.ytb-status-score>div{display:flex;align-items:baseline;gap:8px}',
+	'.ytb-status-score dt{font-size:.9em;font-weight:400}',
+	'.ytb-status-score dd{font-size:1.25em;font-weight:700;margin:0;font-variant-numeric:tabular-nums}',
+	'.ytb-shell .ytb-status-time{margin:0;font-size:.85em}',
+	'.ytb-home-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}',
+	'.ytb-home-grid>:only-child{grid-column:1/-1}',
+	'.ytb-home-grid>.ytb-panel,.ytb-home-grid>.ytb-action-card{margin:0}',
+	'.ytb-action-card .ytb-kicker{margin-bottom:5px}',
+	'.ytb-primary{font-weight:700;padding:8px 14px}',
+	'.ytb-device-list{margin-top:9px}',
+	'.ytb-device-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(7.5rem,auto);align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--ytb-line)}',
+	'.ytb-device-row label{font-weight:600}',
+	'.ytb-device-row select{box-sizing:border-box;width:100%;min-width:0;min-height:38px;margin:0}',
+	'.ytb-secondary-actions{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:16px 0}',
+	'.ytb-pair{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}',
+	'.ytb-details>summary{font-size:1.05em}',
+	'.ytb-details-body{padding-top:10px}',
+	'@media(max-width:760px){.ytb-home-grid,.ytb-pair{grid-template-columns:minmax(0,1fr)}.ytb-device-row select,.ytb-home .btn{min-height:44px}.ytb-panel,.ytb-shell .ytb-action-card,.ytb-shell .ytb-details{padding:14px}.ytb-home-head{align-items:flex-start;flex-wrap:wrap}}'
 ].join('\n');
 
 function injectCSS() {
@@ -182,7 +220,7 @@ var Common = baseclass.extend({
 	/* первый запуск: подтверждение и старт */
 	startFirst: function(view) {
 		var self = this;
-		return self.confirm(_('Первый запуск'), _('Два шага, ~40 мин. Шаг 1: блок для сайта www.youtube.com (работает, даже если YouTube не открывается совсем) и вставка в Zapret2. Шаг 2: когда на этой странице появится жёлтая плашка — включите видео YouTube на ПК или телефоне на 2 минуты; затем подбор под узлы видео и вставка. Почти всё это время Zapret2 выключен.'), _('Начать'), 'cbi-button-action', function() { self.act(callFirst(), view); });
+		return self.confirm(_('Первый запуск'), _('Настройка займёт около 40 минут. Сначала роутер проверит доступ к YouTube, затем попросит включить видео на компьютере или телефоне, чтобы найти видеосерверы. Во время большей части работы YouTube и Discord дома будут недоступны. Остановить можно в любой момент.'), _('Начать настройку'), 'cbi-button-action', function() { self.act(callFirst(), view); });
 	},
 
 	/* запуск действия: rpc -> уведомление -> обновить страницу */
@@ -270,7 +308,7 @@ var Common = baseclass.extend({
 
 	/* навигация по вкладкам на узком экране (вкладки LuCI там тесные) */
 	mobileNav: function(cur) {
-		var tabs = [ [ 'overview', _('Обзор') ], [ 'search', _('Подбор') ], [ 'block', _('Блок и откат') ], [ 'settings', _('Настройки') ] ];
+		var tabs = [ [ 'overview', _('Главная') ], [ 'details', _('Подробности') ], [ 'settings', _('Настройки') ] ];
 		return E('select', { 'class': 'cbi-input-select ytb-mnav', change: function(ev) { location.href = L.url('admin/services/ytbest', ev.target.value); } },
 			tabs.map(function(t) { return E('option', { value: t[0], selected: t[0] == cur ? '' : null }, t[1]); }));
 	},
@@ -282,16 +320,19 @@ var Common = baseclass.extend({
 			return { kind: 'first', title: _('Первый запуск: настроить с нуля'), text: _('ytbest сам подберёт и вставит блок для YouTube: сначала для сайта, потом под узлы видео. Работает, даже если YouTube сейчас не открывается совсем. ~40 мин, Zapret2 почти всё время выключен.'), label: _('Первый запуск · ~40 мин') };
 		var bad = [ 'bad', 'cut', 'site' ].indexOf(st.last_check_verdict) >= 0;
 		if (!st.has_base)
-			return { kind: 'check_save', title: _('Сохраните эталон «всё работает»'), text: _('Когда YouTube работает хорошо — проверьте и запомните результат: дальше будет с чем сравнивать. ~1 мин, Zapret2 не выключается.'), label: _('Проверить и сохранить эталон') };
+			return { kind: 'check_save', title: _('Сохраните хороший результат'), text: _('Автопроверка идёт с профилем Chrome и не подтверждает работу на iPhone. Сохраните результат, когда видео нормально работает на ваших устройствах.'), label: _('Проверить сейчас · ~1 мин') };
 		if (bad && st.report_epoch < st.last_check_epoch)
-			return { kind: 'fix', title: _('Проверка хуже эталона — подберите блок заново'), text: _('Подбор займёт ~20–25 мин. Всё это время Zapret2 выключен и YouTube в доме не работает.'), label: _('Подобрать · ~25 мин') };
+			return { kind: 'fix', title: _('Видео может тормозить'), text: _('Поиск новых настроек займёт около 20–25 минут. Во время поиска YouTube и Discord в доме будут недоступны.'), label: _('Найти новые настройки · ~25 мин') };
 		if (st.block_epoch > st.apply_epoch && st.block_epoch > st.blocktest_epoch)
-			return { kind: 'blocktest', title: _('Есть свежий блок — проверьте его целиком'), text: _('Новый блок против текущего, ~3–5 мин, Zapret2 на это время выключен.'), label: _('Проверить блок') };
-		if (st.blocktest_verdict == 'better' && st.blocktest_epoch > st.apply_epoch && st.block_epoch <= st.blocktest_epoch)
-			return { kind: 'apply', title: _('Новый блок лучше текущего — можно применить'), text: _('С копией конфига, замером до и после и автооткатом, если станет хуже.'), label: _('Применить') };
+			return { kind: 'blocktest', title: _('Найден вариант настроек'), text: _('Сначала сравните его с текущими настройками. Проверка займёт около 4 минут.'), label: _('Проверить вариант · ~4 мин') };
+		if (st.blocktest_verdict == 'better' && st.blocktest_epoch > st.apply_epoch && st.block_epoch <= st.blocktest_epoch) {
+			if (!st.apply_allowed)
+				return { kind: 'blocktest', title: _('Результат устарел — проверьте заново'), text: _('Настройки или вариант изменились после проверки. Устаревший результат применять нельзя.'), label: _('Проверить вариант заново · ~4 мин') };
+			return { kind: 'apply', title: _('Новый вариант лучше по автопроверке'), text: _('Сравнение прошло на роутере с профилем Chrome. Работа на iPhone и других устройствах проверяется отдельно.'), label: _('Использовать новые настройки · ~1 мин') };
+		}
 		if (st.apply_epoch && st.now - st.apply_epoch < 86400)
-			return { kind: 'goto_block', title: _('Блок применён %s — сравните и при необходимости откатите').format(st.apply_when), text: _('Посмотрите 4K-ролик пару минут и айфон. Если стало хуже — «Откатить».'), label: _('Открыть «Блок и откат»') };
-		return { kind: 'check', title: _('Всё спокойно — можно проверить, жива ли стратегия'), text: _('~1 мин, Zapret2 не выключается.'), label: _('Проверить') };
+			return { kind: 'goto_block', title: _('Проверьте видео на своих устройствах'), text: _('Автопроверка роутера не подтверждает работу на iPhone. Если стало хуже — верните прежние настройки.'), label: _('Открыть проверку устройств') };
+		return { kind: 'check', title: _('Автопроверка роутера'), text: _('Проверка использует профиль Chrome и не подтверждает работу на iPhone или телевизоре.'), label: _('Проверить сейчас · ~1 мин') };
 	},
 
 	runStep: function(step, view) {
@@ -300,10 +341,10 @@ var Common = baseclass.extend({
 		case 'first': return self.startFirst(view);
 		case 'check_save': return self.act(callCheck(20, 1), view);
 		case 'check': return self.act(callCheck(20, 0), view);
-		case 'fix': return self.confirm(_('Подобрать блок'), _('Zapret2 будет выключен ~20–25 мин: YouTube и Discord в доме не работают. Сразу после запуска появится жёлтая плашка с отсчётом: пока она висит (~2 мин), смотрите видео на ПК или айфоне — так находятся узлы.'), _('Подобрать'), 'cbi-button-action', function() { self.act(callFix(1), view); });
-		case 'blocktest': return self.act(callBlocktest('last'), view);
-		case 'apply': return self.confirm(_('Применить блок'), _('Будет сделана копия конфига Zapret2, вставлена секция «ytbest», Zapret2 перезапущен; замер до и после, при ухудшении — автооткат.'), _('Применить'), 'cbi-button-action', function() { self.act(callApply('last'), view); });
-		case 'goto_block': location.href = L.url('admin/services/ytbest/block'); return Promise.resolve();
+		case 'fix': return self.confirm(_('Найти новые настройки'), _('Поиск займёт около 20–25 минут. Во время поиска YouTube и Discord дома будут недоступны. Первые две минуты смотрите видео на компьютере или телефоне в сети этого роутера — так находятся видеосерверы.'), _('Начать поиск'), 'cbi-button-action', function() { self.act(callFix(1), view); });
+		case 'blocktest': return self.confirm(_('Проверить новый вариант'), _('Роутер сравнит новый вариант с текущими настройками. Проверка займёт около 4 минут; в это время YouTube и Discord дома будут недоступны.'), _('Проверить вариант'), 'cbi-button-action', function() { self.act(callBlocktest('last'), view); });
+		case 'apply': return self.confirm(_('Использовать новые настройки'), _('Перед изменением будет сохранена копия текущей конфигурации. Роутер проверит результат и вернёт прежние настройки, если станет заметно хуже. После применения отдельно проверьте видео на компьютере и телефоне.'), _('Использовать настройки'), 'cbi-button-action', function() { self.act(callApply('last'), view); });
+		case 'goto_block': location.href = L.url('admin/services/ytbest/details/block'); return Promise.resolve();
 		}
 	},
 
@@ -357,7 +398,7 @@ var Common = baseclass.extend({
 		if (!st || st.running || [ 'done', 'failed' ].indexOf(st.state) < 0 || [ 'check', 'apply', 'undo', 'nodes', 'fix', 'blocktest' ].indexOf(st.kind) < 0) return E('div');
 		var name = { check: _('проверка'), apply: _('вставка блока'), undo: _('откат'), nodes: _('поиск узлов'), fix: _('подбор'), blocktest: _('проверка блока') }[st.kind];
 		var tail = (log || '').split('\n').filter(function(l) { return l.trim().length; }).slice(-12).join('\n');
-		return E('details', { 'class': 'cbi-section' }, [
+		return E('details', { 'class': 'cbi-section', 'data-ytb-disclosure': 'last-job' }, [
 			E('summary', {}, (st.state == 'failed' ? _('Не запустилось: %s') : _('Последняя задача: %s')).format(name) + (st.rc > 0 ? _(' (код %d)').format(st.rc) : '')),
 			E('div', { 'class': 'ytb-pre' }, tail)
 		]);
@@ -368,7 +409,7 @@ var Common = baseclass.extend({
 		bits.push(st.watchdog ? _('сторож включён') : _('сторож выключен'));
 		bits.push(st.schedule ? _('плановая проверка: вкл.') : _('плановая проверка: выкл.'));
 		if (st.free_kb >= 0) bits.push(_('флеш свободно %d МБ').format(Math.round(st.free_kb / 1024)));
-		return E('div', { 'class': 'ytb-muted', style: 'text-align:right;margin-bottom:8px' }, bits.join(' · '));
+		return E('p', { 'class': 'ytb-muted' }, bits.join(' · '));
 	},
 
 	/*
@@ -382,12 +423,15 @@ var Common = baseclass.extend({
 		view.ytbRefresh = function() {
 			return view.ytbFetch().then(function(d) {
 				/* раскрытые «Подробно/Полный отчёт» и прокрутка в них переживают перерисовку */
-				var open = [], scr = [];
-				box.querySelectorAll('details').forEach(function(x, i) { if (x.open) open.push(i); });
+				var open = {}, scr = [];
+				var disclosureKey = function(x, i) { return x.getAttribute('data-ytb-disclosure') || ':' + i; };
+				box.querySelectorAll('details').forEach(function(x, i) { open[disclosureKey(x, i)] = x.open; });
 				box.querySelectorAll('.ytb-pre').forEach(function(x, i) { scr[i] = x.scrollTop; });
 				last = sig(d.st); dom.content(box, view.ytbDraw(d));
-				var ds = box.querySelectorAll('details');
-				open.forEach(function(i) { if (ds[i]) ds[i].open = true; });
+				box.querySelectorAll('details').forEach(function(x, i) {
+					var key = disclosureKey(x, i);
+					if (Object.prototype.hasOwnProperty.call(open, key)) x.open = open[key];
+				});
 				box.querySelectorAll('.ytb-pre').forEach(function(x, i) { if (scr[i]) x.scrollTop = scr[i]; });
 			});
 		};

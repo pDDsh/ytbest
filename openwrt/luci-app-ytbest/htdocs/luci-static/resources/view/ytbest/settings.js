@@ -97,7 +97,7 @@ return view.extend({
 		]);
 
 		return m.render().then(function(node) {
-			return E('div', {}, [ yc.mobileNav('settings'), yc.header(st), yc.banners(st, self), node, nodeBox, maint ]);
+			return E('div', { 'class': 'ytb-shell' }, [ yc.mobileNav('settings'), yc.header(st), yc.banners(st, self), node, nodeBox, maint ]);
 		});
 	}
 });

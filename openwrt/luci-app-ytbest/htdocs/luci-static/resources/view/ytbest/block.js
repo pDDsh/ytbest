@@ -48,7 +48,7 @@ return view.extend({
 				var ds = after.site - pre.site, dn = after.nodes - pre.nodes;
 				sum = (ds <= -25 || dn <= -25) ? _('стало хуже') : (dn >= 15 || ds >= 15) ? _('стало лучше') : _('так же (в пределах шума)');
 			}
-			out.push(E('div', { 'class': 'ytb-banner ytb-green', style: 'display:block' }, [
+			out.push(E('section', { 'class': 'ytb-panel' }, [
 				E('div', { 'class': 'ytb-banner', style: 'padding:0;margin:0' }, [
 					E('div', {}, [
 						E('div', { 'class': 'ytb-title' }, _('Блок ytbest применён %s').format(st.apply_when) + (sum ? ' — ' + sum : '')),
@@ -64,32 +64,38 @@ return view.extend({
 						}) }, _('Откатить к прежнему блоку'))
 					])
 				]),
-				rows.length ? E('div', { 'class': 'ytb-scroll' }, E('table', { 'class': 'table' }, [
+				rows.length ? E('details', { 'data-ytb-disclosure': 'measurements' }, [
+					E('summary', {}, _('Замеры до и после')),
+					E('div', { 'class': 'ytb-scroll' }, E('table', { 'class': 'table' }, [
 					E('tr', { 'class': 'tr table-titles' }, [ _('Хост'), _('До'), _('После'), _('Итог') ].map(function(t) { return E('th', { 'class': 'th' }, t); }))
-				].concat(rows))) : '',
-				E('p', { 'class': 'ytb-muted' }, _('%d попыток дают заметный разброс: при сомнении — «Перемерить».').format(after.hosts.length ? after.hosts[0].n : 12))
+					].concat(rows)))
+				]) : ''
 			]));
 		}
 
 		/* 2. блок в Zapret2: было / новый */
 		var df = yc.diff(d.cur.block || '', d.newb);
 		var applied = df.same && !!d.newb;
-		out.push(E('div', { 'class': 'cbi-section' }, [
+		out.push(E('section', { 'class': 'ytb-panel' }, [
 			E('div', { 'class': 'ytb-banner', style: 'padding:0;margin:0 0 8px' }, [
 				E('h3', { style: 'margin:0' }, _('Блок в Zapret2')),
 				E('div', { 'class': 'ytb-btns' }, [
 					E('button', { 'class': 'btn', disabled: busy || !d.newb ? '' : null, click: ui.createHandlerFn(this, function() { return yc.act(yc.callBlocktest('last'), self); }) }, _('Проверить новый блок целиком · ~4 мин')),
 					E('button', { 'class': 'btn', disabled: busy ? '' : null, click: ui.createHandlerFn(this, function() { return yc.act(yc.callBlocktest('current'), self); }) }, _('Проверить только текущий')),
-					E('button', { 'class': 'btn cbi-button-action', disabled: busy || !d.newb || applied ? '' : null, click: ui.createHandlerFn(this, function() {
+					E('button', { 'class': 'btn cbi-button-action', disabled: busy || !d.newb || applied || !st.apply_allowed ? '' : null, click: ui.createHandlerFn(this, function() {
 						return yc.confirm(_('Применить блок'), _('Будет сделана копия конфига Zapret2, вставлена секция «ytbest» с новым блоком, прежние YouTube-секции выключены (не удалены), Zapret2 перезапущен. Замер до и после; если станет заметно хуже — автооткат.'), _('Применить'), 'cbi-button-action', function() {
 							yc.act(yc.callApply('last'), self);
 						});
-					}) }, applied ? _('Применить (уже применён)') : _('Применить'))
+					}) }, applied ? _('Уже используется') : _('Использовать эти настройки'))
 				])
 			]),
-			E('div', { 'class': 'ytb-grid', style: 'grid-template-columns:minmax(0,1fr) minmax(0,1fr)' }, [
+			!d.newb ? '' : !st.apply_allowed ? E('p', { 'class': 'ytb-muted' }, _('Использовать вариант можно после свежего сравнения с текущими настройками. Если конфиг или вариант изменились, проверку нужно повторить.')) : '',
+			E('details', { 'data-ytb-disclosure': 'diff' }, [
+				E('summary', {}, _('Сравнить настройки')),
+				E('div', { 'class': 'ytb-grid ytb-pair' }, [
 				E('div', {}, [ E('strong', {}, _('Сейчас (секция %s)').format(d.cur.section || '—')), d.cur.block ? df.left : E('p', { 'class': 'ytb-muted' }, _('нет')) ]),
 				E('div', {}, [ E('strong', {}, _('Новый (последний подбор)')), d.newb ? df.right : E('p', { 'class': 'ytb-muted' }, _('Нового блока нет — сначала «Подбор».')) ])
+				])
 			]),
 			d.partial ? E('div', { 'class': 'ytb-btns', style: 'margin-top:8px' }, [
 				E('span', { 'class': 'ytb-muted' }, _('Есть блок из оборванного подбора (целиком не проверялся).')),
@@ -133,12 +139,14 @@ return view.extend({
 			E('p', { 'class': 'ytb-muted' }, _('Хранятся 10 последних. Откат тоже делает копию — его можно отменить.'))
 		]));
 
-		return E('div', {}, [ yc.mobileNav('block'), yc.header(st), yc.banners(st, self), yc.progress(st, d.log, self), yc.lastJob(st, d.log) ].concat(out));
+		return E('div', { 'class': 'ytb-shell' }, [
+			yc.mobileNav('details'), E('h2', {}, _('Вариант и откат')), yc.banners(st, self), yc.progress(st, d.log, self)
+		].concat(out, [yc.lastJob(st, d.log)]));
 	},
 
 	render: function(data) {
 		yc.css();
-		return E('div', {}, [ E('h2', {}, _('YouTube (ytbest) — блок и откат')), yc.mount(this, data) ]);
+		return yc.mount(this, data);
 	},
 
 	handleSaveApply: null,

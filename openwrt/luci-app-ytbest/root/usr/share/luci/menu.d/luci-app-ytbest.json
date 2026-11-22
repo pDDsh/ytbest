@@ -10,24 +10,32 @@
 		}
 	},
 	"admin/services/ytbest/overview": {
-		"title": "Обзор",
+		"title": "Главная",
 		"order": 10,
 		"action": {
 			"type": "view",
-			"path": "ytbest/overview"
+			"path": "ytbest/home"
 		}
 	},
-	"admin/services/ytbest/search": {
-		"title": "Подбор",
+	"admin/services/ytbest/details": {
+		"title": "Подробности",
 		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "ytbest/details"
+		}
+	},
+	"admin/services/ytbest/details/search": {
+		"title": "Поиск настроек",
+		"order": 10,
 		"action": {
 			"type": "view",
 			"path": "ytbest/search"
 		}
 	},
-	"admin/services/ytbest/block": {
-		"title": "Блок и откат",
-		"order": 30,
+	"admin/services/ytbest/details/block": {
+		"title": "Вариант и откат",
+		"order": 20,
 		"action": {
 			"type": "view",
 			"path": "ytbest/block"

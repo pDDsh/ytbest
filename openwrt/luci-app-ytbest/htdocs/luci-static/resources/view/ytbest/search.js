@@ -22,9 +22,10 @@ function heat(counts, cand) {
 		return rb - ra || sumTot[b] - sumTot[a];
 	});
 	var cell = function(o, t) {
-		if (!t) return E('td', { 'class': 'td', style: 'color:#999' }, '—');
-		var r = o / t, bg = r >= 0.8 ? '#bfe5c8' : r >= 0.5 ? '#e3f1c4' : r >= 0.25 ? '#fbe7b0' : r > 0 ? '#f8cfc9' : '#f1d0d0';
-		return E('td', { 'class': 'td', style: 'color:#1d2229;background:' + bg }, o + '/' + t);
+		if (!t) return E('td', { 'class': 'td' }, '—');
+		var ratio = o / t;
+		var level = ratio >= 0.8 ? 'good' : ratio >= 0.5 ? 'fair' : 'poor';
+		return E('td', { 'class': 'td' }, E('span', { 'class': 'ytb-score ytb-score-' + level }, o + '/' + t));
 	};
 	return E('div', { 'class': 'ytb-scroll' }, E('table', { 'class': 'table ytb-heat' }, [
 		E('tr', { 'class': 'tr table-titles' }, [ E('th', { 'class': 'th' }, '№'), E('th', { 'class': 'th' }, _('всего')) ]
@@ -50,10 +51,9 @@ return view.extend({
 	ytbDraw: function(d) {
 		var st = d.st, self = this;
 		var sniff = E('input', { type: 'checkbox', checked: '' });
-		var start = E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('Подобрать блок')),
-			E('p', {}, _('Аварийный подбор: предпроверка узлов, отсев кандидатов, перепроверка лидеров и проверка блока целиком (новый против текущего). ~20–25 мин.')),
-			E('p', { 'class': 'ytb-muted' }, _('Всё это время Zapret2 ВЫКЛЮЧЕН: YouTube и Discord в доме не работают. Роутер не перезагружать; браузер можно закрыть.')),
+		var start = E('section', { 'class': 'ytb-panel' }, [
+			E('h3', {}, _('Найти новые настройки')),
+			E('p', {}, _('Поиск занимает 20–25 минут. На это время Zapret2 отключится. YouTube и Discord могут стать недоступны.')),
 			E('div', { 'class': 'ytb-btns' }, [
 				E('label', {}, [ sniff, ' ', _('сначала найти узлы (2 мин; в это время включите видео на ПК или айфоне)') ]),
 				E('button', { 'class': 'btn cbi-button-action', disabled: yc.busy(st) ? '' : null, click: ui.createHandlerFn(this, function() {
@@ -62,8 +62,11 @@ return view.extend({
 					});
 				}) }, _('Подобрать · ~25 мин'))
 			]),
-			E('p', { 'class': 'ytb-muted', style: 'margin-top:1em' }, _('YouTube не открывается совсем или ytbest на этом роутере впервые? «Первый запуск» сделает всё сам: блок для сайта, затем узлы видео, вставка и эталон. ~40 мин, плюс широкий набор кандидатов для другого провайдера.')),
-			E('div', { 'class': 'ytb-btns' }, E('button', { 'class': 'btn', disabled: yc.busy(st) ? '' : null, click: ui.createHandlerFn(this, function() { return yc.startFirst(self); }) }, _('Первый запуск · ~40 мин')))
+			E('details', { 'data-ytb-disclosure': 'first' }, [
+				E('summary', {}, _('Первичная настройка')),
+				E('p', {}, _('Для нового роутера или когда YouTube совсем не открывается. ytbest найдёт и применит настройки автоматически.')),
+				E('button', { 'class': 'btn', disabled: yc.busy(st) ? '' : null, click: ui.createHandlerFn(this, function() { return yc.startFirst(self); }) }, _('Первый запуск · ~40 мин'))
+			])
 		]);
 
 		var rep = [];
@@ -71,36 +74,40 @@ return view.extend({
 			var acc = /blockcheck2 ПРИНЯЛ/.test(d.report) ? yc.pill('ytb-ok', _('да')) : /НЕ запустил тест блока|НЕ распознал/.test(d.report) ? yc.pill('ytb-bad', _('нет')) : yc.pill('ytb-unk', _('не проверялось'));
 			var verdict = (d.report.match(/^(Новый блок лучше.*|Текущий блок НЕ хуже.*|Разница в пределах шума.*)$/m) || [])[1];
 			var ladder = yc.lines(d.block).filter(function(l) { return /:strategy=\d+$/.test(l); });
-			rep.push(E('div', { 'class': 'cbi-section' }, [
+			rep.push(E('section', { 'class': 'ytb-panel' }, [
 				E('h3', {}, _('Отчёт последнего подбора')),
 				E('div', { 'class': 'ytb-muted' }, st.report_epoch ? _('от %s').format(yc.dmhm(st.report_epoch)) : ''),
 				E('p', {}, [ _('blockcheck2 принял блок одной строкой: '), acc ]),
-				verdict ? E('p', {}, E('strong', {}, verdict)) : '',
-				E('h4', {}, _('Кандидаты × трудные узлы (TLS 1.3, отпечаток браузера, успешных/попыток)')),
-				heat(d.counts, d.cand) || E('p', { 'class': 'ytb-muted' }, _('Таблицы нет (подбор 1.3 или трудных узлов не было) — см. полный отчёт ниже.')),
-				E('h4', {}, _('Лестница (ступени circular по порядку)')),
-				ladder.length ? E('ol', {}, ladder.map(function(l) { return E('li', { 'class': 'ytb-mono' }, l.replace(/^--lua-desync=/, '').replace(/:strategy=\d+$/, '')); }))
-					: E('p', { 'class': 'ytb-muted' }, _('Блок не собран.')),
+				verdict ? E('p', {}, E('strong', {}, verdict.split(' - можно вставлять:')[0])) : '',
 				E('div', { 'class': 'ytb-btns' }, [
-					E('a', { 'class': 'btn', href: L.url('admin/services/ytbest/block') }, _('К блоку: проверить и применить'))
+					E('a', { 'class': 'btn', href: L.url('admin/services/ytbest/details/block') }, _('К варианту: проверить и применить'))
 				]),
-				E('details', {}, [ E('summary', {}, _('Полный отчёт')), E('div', { 'class': 'ytb-pre' }, d.report) ])
+				E('details', { 'data-ytb-disclosure': 'scores' }, [
+					E('summary', {}, _('Кандидаты и результаты по видеосерверам')),
+					E('p', {}, _('В ячейках указано число успешных соединений и попыток.')),
+					heat(d.counts, d.cand) || E('p', {}, _('Нет результатов по видеосерверам.'))
+				]),
+				E('details', { 'data-ytb-disclosure': 'ladder' }, [
+					E('summary', {}, _('Порядок стратегий')),
+					ladder.length ? E('ol', {}, ladder.map(function(l) { return E('li', { 'class': 'ytb-mono' }, l.replace(/^--lua-desync=/, '').replace(/:strategy=\d+$/, '')); }))
+						: E('p', {}, _('Вариант ещё не собран.'))
+				]),
+				E('details', { 'data-ytb-disclosure': 'report' }, [ E('summary', {}, _('Полный отчёт')), E('div', { 'class': 'ytb-pre' }, d.report) ])
 			]));
 		}
 
-		return E('div', {}, [
-			yc.mobileNav('search'),
-			yc.header(st),
+		return E('div', { 'class': 'ytb-shell' }, [
+			yc.mobileNav('details'),
+			E('h2', {}, _('Поиск настроек')),
 			yc.banners(st, self),
 			yc.progress(st, d.log, self),
-			yc.lastJob(st, d.log),
 			st.running ? '' : start
-		].concat(rep));
+		].concat(rep, [yc.lastJob(st, d.log)]));
 	},
 
 	render: function(data) {
 		yc.css();
-		return E('div', {}, [ E('h2', {}, _('YouTube (ytbest) — подбор')), yc.mount(this, data) ]);
+		return yc.mount(this, data);
 	},
 
 	handleSaveApply: null,
