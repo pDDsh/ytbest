@@ -20,6 +20,7 @@ var callCurrent = rpc.declare({ object: 'luci.ytbest', method: 'current' });
 var callPartial = rpc.declare({ object: 'luci.ytbest', method: 'report_partial', expect: { text: '' } });
 var callCheck = rpc.declare({ object: 'luci.ytbest', method: 'check_start', params: [ 'attempts', 'save' ] });
 var callFix = rpc.declare({ object: 'luci.ytbest', method: 'fix_start', params: [ 'sniff' ] });
+var callIphone = rpc.declare({ object: 'luci.ytbest', method: 'iphone_prepare' });
 var callBlocktest = rpc.declare({ object: 'luci.ytbest', method: 'blocktest_start', params: [ 'which' ] });
 var callApply = rpc.declare({ object: 'luci.ytbest', method: 'apply_start', params: [ 'which' ] });
 var callUndo = rpc.declare({ object: 'luci.ytbest', method: 'undo_start', params: [ 'backup', 'force' ] });
@@ -221,7 +222,7 @@ var Common = baseclass.extend({
 	read: read, lines: lines, parseCheck: parseCheck, checkTable: checkTable, verdictPill: verdictPill, pill: pill,
 	hm: hm, dmhm: dmhm, shortHost: shortHost, isGv: isGv, snOf: snOf, baseFor: baseFor,
 	callStatus: callStatus, callBackups: callBackups, callCurrent: callCurrent, callPartial: callPartial,
-	callCheck: callCheck, callFix: callFix, callBlocktest: callBlocktest, callApply: callApply, callUndo: callUndo,
+	callIphone: callIphone, callCheck: callCheck, callFix: callFix, callBlocktest: callBlocktest, callApply: callApply, callUndo: callUndo,
 	callNodes: callNodes, callStop: callStop, callRecover: callRecover, callSettings: callSettings, callCleanup: callCleanup, callFirst: callFirst, callHelperClean: callHelperClean,
 	notify: notify, fail: fail,
 
@@ -337,6 +338,13 @@ var Common = baseclass.extend({
 		var pending = block > applied && block >= checked && block >= report;
 		var check = { kind: 'check', title: _('Проверка текущей стратегии'), text: _('Около минуты. Роутер ничего не меняет.'), label: _('Проверить текущую стратегию') };
 
+		if (st.iphone_candidate) {
+			if (st.apply_allowed)
+				return { kind: 'apply', title: _('Вариант для iPhone можно применить'), text: _('Замер роутера прошёл без ухудшения. После применения проверьте видео на iPhone.'), label: _('Применить стратегию для iPhone') };
+			if (compared >= block && [ 'same', 'worse' ].indexOf(st.blocktest_verdict) >= 0)
+				return { kind: 'blocktest', title: _('Вариант для iPhone пока не готов к применению'), text: _('Текущая стратегия осталась в работе. Можно повторить сравнение.'), label: _('Повторить сравнение') };
+			return { kind: 'blocktest', title: _('Вариант для iPhone готов к сравнению'), text: _('Роутер сравнит варианты примерно за 4 минуты. В это время YouTube и Discord могут быть недоступны.'), label: _('Сравнить стратегии') };
+		}
 		if (pending) {
 			if (st.apply_allowed && st.blocktest_verdict === 'better' && compared >= block)
 				return { kind: 'apply', title: _('Новая стратегия показала результат лучше'), text: _('После применения отдельно проверьте видео на своих устройствах.'), label: _('Применить новую стратегию') };
@@ -419,7 +427,7 @@ var Common = baseclass.extend({
 
 	/* итог фоновой задачи (check/apply/undo/nodes): хвост run.log */
 	applyOutcome: function(st, log, view) {
-		if (st.kind !== 'apply' || st.running || ['done', 'failed', 'stopped'].indexOf(st.state) < 0) return '';
+		if (st.iphone_candidate || st.apply_conflict || st.kind !== 'apply' || st.running || ['done', 'failed', 'stopped'].indexOf(st.state) < 0) return '';
 		var lines = (log || '').split('\n').filter(function(line) { return line.trim().length; });
 		var failed = st.state !== 'done' || st.rc !== 0;
 		var same = lines.some(function(line) { return line.indexOf('Эта стратегия уже используется') >= 0; });
@@ -429,7 +437,7 @@ var Common = baseclass.extend({
 			E('h3', {}, title),
 			E('p', {}, failed ? _('Откройте отчёт, чтобы узнать причину и что произошло с настройками.') :
 				same ? _('Настройки остались прежними.') : st.apply_section ?
-					_('%s. Проверьте видео на ПК и iPhone.').format(st.apply_section) : _('Проверьте видео на ПК и iPhone.')),
+					_('%s. Проверьте видео на iPhone.').format(st.apply_section) : _('Проверьте видео на iPhone.')),
 			!failed && !same && st.apply_previous ? E('p', {}, _('Прежние стратегии сохранены и выключены: %s.').format(st.apply_previous)) : '',
 			failed && lines.length ? E('details', { 'data-ytb-disclosure': 'apply-outcome', open: '' }, [
 				E('summary', {}, _('Отчёт о применении')),

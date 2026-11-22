@@ -31,6 +31,7 @@ list)
 	"report_partial": {},
 	"check_start": { "attempts": 20, "save": 0 },
 	"fix_start": { "sniff": 1 },
+	"iphone_prepare": {},
 	"blocktest_start": { "which": "last" },
 	"apply_start": { "which": "last" },
 	"undo_start": { "backup": "", "force": 0 },
@@ -92,6 +93,9 @@ call)
 	fix_start)
 		json_get_var SN sniff
 		case "$SN" in 1|true|'') run_job fix -b ;; 0|false) run_job fix -b -s ;; *) reply 0 "sniff: 0 или 1" ;; esac
+		;;
+	iphone_prepare)
+		if OUT=$("$YT" iphone 2>&1); then reply 1 "$OUT"; else reply 0 "$OUT"; fi
 		;;
 	blocktest_start)
 		json_get_var W which

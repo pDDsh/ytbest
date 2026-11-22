@@ -16,6 +16,9 @@ const routine = { state: 'done', last_check_epoch: 10, last_check_verdict: 'ok',
 const candidate = { ...routine, last_check_verdict: 'bad', report_epoch: 20, block_epoch: 20 };
 const compared = { ...candidate, blocktest_epoch: 25, blocktest_verdict: 'better' };
 const cases = [
+	['iPhone variant same epoch as last apply', { ...routine, iphone_candidate: true, block_epoch: 20, apply_epoch: 20 }, 'blocktest', /iPhone готов к сравнению/],
+	['iPhone variant passed comparison', { ...compared, iphone_candidate: true, blocktest_verdict: 'same', apply_allowed: true }, 'apply', /Применить стратегию для iPhone/],
+	['iPhone variant degraded', { ...compared, iphone_candidate: true, blocktest_verdict: 'same' }, 'blocktest', /пока не готов к применению/],
 	['no measurement', { state: 'none' }, 'check', /текущую стратегию/],
 	['healthy', routine, 'check', /не нужен/],
 	['bad without baseline', { ...routine, has_base: false, last_check_verdict: 'bad' }, 'fix', /Подобрать/],
@@ -111,7 +114,12 @@ assert.equal(elements(guide).filter(node => node.tag === 'li').length, 4);
 const poor = elements(home.ytbDraw({ st: { ...status, last_check_verdict: 'bad' }, last: audit.replace('v=ok', 'v=bad') }));
 assert.equal(mainAction(poor)[0].children, 'Подобрать новую стратегию');
 assert.equal(byClass(poor, 'ytb-manual-action'), undefined);
-console.log('9 homepage layout assertions passed');
+const iphoneResult = elements(home.ytbDraw({ st: { ...status, apply_epoch: 12 }, last: audit }));
+assert.deepEqual(iphoneResult.filter(node => node.tag === 'select').map(node => node.attributes.id), ['ytb-iphone-result']);
+const edited = elements(home.ytbDraw({ st: { ...status, apply_epoch: 12, apply_conflict: true }, last: audit }));
+assert.ok(edited.some(node => node.tag === 'button' && node.children === 'Подготовить стратегию для iPhone' && !node.attributes.disabled));
+assert.equal(edited.some(node => node.tag === 'select'), false);
+console.log('12 homepage layout assertions passed');
 
 const searchSource = join(__dirname, '../../openwrt/luci-app-ytbest/htdocs/luci-static/resources/view/ytbest/search.js');
 const search = vm.runInNewContext('String.prototype.format = function (...a) { let i=0; return this.replace(/%s/g, () => a[i++]); };' +

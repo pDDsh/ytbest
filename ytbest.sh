@@ -16,7 +16,7 @@
 # Кандидаты: /root/ytbest/candidates.txt (одна стратегия на строку, # — комментарий).
 # Итог: /root/ytbest/last_report.txt и /root/ytbest/last_block.txt (переживают перезагрузку).
 
-VER=1.4.5
+VER=1.4.6
 HELPER_VER=1.4.5
 HELPER_RELEASE=$HELPER_VER
 SELF=$(readlink -f "$0" 2>/dev/null); [ -n "$SELF" ] || SELF=$0
@@ -176,6 +176,7 @@ ytbest $VER — подбор блока circular для YouTube (Zapret2)
   ytbest fix [-s] [-t сек] — аварийный подбор 15–20 мин: слушает узлы (смотрите YouTube),
                            предпроверка, отбор трудных, кандидаты, перепроверка лидеров,
                            проверка блока целиком (новый против текущего). -s — без прослушки
+  ytbest iphone            — подготовить отдельный вариант текущей стратегии для iPhone
   ytbest apply [-y] [-n] [файл] — вставить блок (по умолчанию last_block.txt) в Zapret2:
                            копия конфига, секция 'ytbest', старые YouTube-секции выключаются,
                            замер до/после, если хуже — сам откат. -y без вопроса, -n без замера
@@ -1290,9 +1291,67 @@ ask_yes() {
 	return 1
 }
 
+iphone_candidate() {
+	[ -s "$BASE/iphone.state" ] && [ -s "$BASE/last_block.txt" ] &&
+		[ "$(cat "$BASE/iphone.state")" = "$(file_sig "$BASE/last_block.txt") $(file_sig "$CONF")" ]
+}
+
+iphone_build() {
+	awk -v rule='--lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1' '
+		/^--lua-desync=circular:/ { circular++ }
+		/^--payload=/ { tls = ($0 == "--payload=tls_client_hello") }
+		/:strategy=/ {
+			if (!tls || $0 !~ /^--lua-desync=.*:strategy=[1-9][0-9]?$/) { bad = 1; next }
+			line = substr($0, 1, match($0, /:strategy=[0-9]+$/) - 1)
+			n = substr($0, length(line) + 11) + 0
+			if (n < last || n > last + 1) bad = 1
+			last = n
+			if (line == rule) exists = 1
+			if (n >= 2 && !added++) print rule ":strategy=2"
+			if (n >= 2) $0 = line ":strategy=" (n + 1)
+		}
+		{ print }
+		END {
+			if (exists) exit 2
+			if (bad || circular != 1 || last < 2 || last >= 99) exit 1
+		}' "$1"
+}
+
+do_iphone() {
+	local source_sig rc
+	take_lock iphone || { busy_msg; return 1; }
+	trap 'rm -f "$BASE/iphone.block.tmp" "$BASE/iphone.state.tmp" "$RUN/iphone.current"; release_lock' EXIT
+	trap 'exit 1' INT TERM HUP
+	source_sig=$(file_sig "$CONF")
+	[ -n "$source_sig" ] && { do_current | sed '1d' > "$RUN/iphone.current"; } &&
+		valid_block "$RUN/iphone.current" >/dev/null ||
+		{ echo "Нет активной стратегии YouTube, которую можно адаптировать для iPhone."; return 1; }
+	if iphone_candidate; then
+		echo "Вариант для iPhone уже готов. Сравните его с текущей стратегией."
+		return 0
+	fi
+	iphone_build "$RUN/iphone.current" > "$BASE/iphone.block.tmp"
+	rc=$?
+	case "$rc" in
+		2) echo "Поправка для iPhone уже есть в текущей стратегии. Проверьте видео на iPhone."; return 0 ;;
+		0) ;;
+		*) echo "Для iPhone можно адаптировать только блок circular с последовательными ступенями TLS. Текущая стратегия сохранена."; return 1 ;;
+	esac
+	valid_block "$BASE/iphone.block.tmp" >/dev/null || return 1
+	[ "$source_sig" = "$(file_sig "$CONF")" ] ||
+		{ echo "Текущая стратегия изменилась. Повторите подготовку."; return 1; }
+	printf '%s %s\n' "$(file_sig "$BASE/iphone.block.tmp")" "$source_sig" > "$BASE/iphone.state.tmp" &&
+		chmod 600 "$BASE/iphone.block.tmp" "$BASE/iphone.state.tmp" &&
+		mv -f "$BASE/iphone.state.tmp" "$BASE/iphone.state" &&
+		mv -f "$BASE/iphone.block.tmp" "$BASE/last_block.txt" &&
+		rm -f "$BASE/last_blocktest.state" "$BASE/last_blocktest.txt" ||
+		{ echo "Не удалось сохранить вариант для iPhone."; return 1; }
+	echo "Вариант для iPhone готов. Теперь сравните его с текущей стратегией."
+}
+
 candidate_apply_allowed() {
 	# Результат «последний подбор» разрешён, только если проверен против текущего конфига,
-	# относится к нынешнему файлу кандидата, принят blockcheck2 и обошёл текущий вариант.
+	# относится к нынешнему файлу кандидата, принят blockcheck2 и даёт подходящий результат.
 	[ "$1" = "$BASE/last_block.txt" ] || return 0
 	local cur_conf_sig cur_block_sig test_conf_sig test_block_sig test_report_sig
 	cur_conf_sig=$(file_sig "$CONF")
@@ -1303,7 +1362,15 @@ candidate_apply_allowed() {
 	[ -n "$test_conf_sig" ] && [ "$cur_conf_sig" = "$test_conf_sig" ] &&
 		[ -n "$test_block_sig" ] && [ "$cur_block_sig" = "$test_block_sig" ] &&
 		[ -n "$test_report_sig" ] && [ "$(file_sig "$BASE/last_blocktest.txt")" = "$test_report_sig" ] &&
-		grep -q 'blockcheck2 ПРИНЯЛ' "$BASE/last_blocktest.txt" 2>/dev/null && grep -q '^Новый блок лучше' "$BASE/last_blocktest.txt" 2>/dev/null
+		grep -q 'blockcheck2 ПРИНЯЛ' "$BASE/last_blocktest.txt" 2>/dev/null || return 1
+	grep -q '^Новый блок лучше' "$BASE/last_blocktest.txt" && return 0
+	# Для iPhone допускаем результат без ухудшения: blockcheck2 измеряет Chrome.
+	grep -q '^Разница в пределах шума' "$BASE/last_blocktest.txt" && iphone_candidate &&
+		awk '
+			/^новый блок +: [0-9]+\/[0-9]+ / { split($4, n, "/") }
+			/^текущий \([^)]+\): [0-9]+\/[0-9]+ / { split($3, c, "/") }
+			END { exit !(n[2] > 0 && n[2] == c[2] && n[1] > 0 && n[1]+0 >= c[1]+0) }
+		' "$BASE/last_blocktest.txt"
 }
 
 publish_blocktest() {
@@ -1597,6 +1664,7 @@ status_json() {
 		"$([ $ZR = 1 ] && echo true || echo false)" "$([ $ZS = 1 ] && echo true || echo false)" "$BO" "$([ $PA = 1 ] && echo true || echo false)" "$(jesc "$PW")" "$PL" "$([ -s "$BASE/partial_block.txt" ] && echo true || echo false)"
 	printf '"watchdog":%s,"schedule":%s,"has_base":%s,"base_when":"%s","last_check_when":"%s","last_check_epoch":%d,"last_check_site":%d,"last_check_nodes":%d,"last_check_verdict":"%s",' \
 		"$([ $WD = 1 ] && echo true || echo false)" "$([ $SC = 1 ] && echo true || echo false)" "$([ $HB = 1 ] && echo true || echo false)" "$(jesc "$BW")" "$(jesc "$LW")" "$(mtime "$BASE/check.last")" "$LS" "$LN" "$(jesc "$LV")"
+	printf '"iphone_candidate":%s,' "$(iphone_candidate && echo true || echo false)"
 	printf '"report_epoch":%d,"block_epoch":%d,"blocktest_epoch":%d,"blocktest_accepted":%s,"blocktest_verdict":"%s","apply_allowed":%s,"apply_when":"%s","apply_section":"%s","apply_previous":"%s","apply_epoch":%d,"apply_conflict":%s,"backups":%d,"free_kb":%d' \
 		"$(mtime "$BASE/last_report.txt")" "$(mtime "$BASE/last_block.txt")" "$(mtime "$BT")" "$(case "$BTA" in 1) echo true ;; 0) echo false ;; *) echo null ;; esac)" "$BTV" "$([ $APOK = 1 ] && echo true || echo false)" "$(jesc "$AW")" "$AS" "$AOFF" "$AE" "$([ $AC = 1 ] && echo true || echo false)" "$NB" "$FREE"
 	# 1.4: первый запуск — шаг (0 не было, 1–2 идёт, 9 конец), итог run|ok|fail|stop, текст
@@ -2167,6 +2235,7 @@ case "$1" in
 	_prerm) do_prerm ;;
 	recover) shift; do_recover "$@" ;;
 	current) do_current ;;
+	iphone) do_iphone ;;
 	backups) do_backups ;;
 	cleanup-old) shift; do_cleanup_old "$@" ;;
 	version|--version) echo "ytbest $VER" ;;

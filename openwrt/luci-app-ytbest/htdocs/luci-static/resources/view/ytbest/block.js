@@ -22,7 +22,7 @@ function comparison(st, current, candidate, same, report) {
 	if (same) return { title: _('Найденная стратегия уже используется'), text: _('Оба списка настроек совпадают.') };
 	if (!current) return { title: _('Текущая стратегия не найдена'), text: _('Роутер не смог прочитать действующие настройки для сравнения.') };
 	var measured = st.blocktest_epoch && st.blocktest_epoch >= (st.block_epoch || 0) &&
-		st.blocktest_epoch > (st.apply_epoch || 0);
+		(st.iphone_candidate || st.blocktest_epoch > (st.apply_epoch || 0));
 	if (!measured || st.blocktest_verdict === 'current')
 		return { title: _('Пока неизвестно, какая стратегия лучше'), text: _('Запустите сравнение двух стратегий. Замер только текущей стратегии для этого не подходит.'), action: 'blocktest' };
 
@@ -31,6 +31,8 @@ function comparison(st, current, candidate, same, report) {
 		var m = line.match(/^(новый блок\s*|текущий \(.*\)):\s*(\d+)\/(\d+)\s*\((\d+) %\)/);
 		if (m && +m[3] > 0) scores[m[1].indexOf('текущий') === 0 ? 'current' : 'candidate'] = m.slice(2);
 	});
+	if (st.iphone_candidate && st.apply_allowed)
+		return { title: _('Вариант для iPhone можно применить'), text: _('Замер роутера прошёл без ухудшения. После применения проверьте видео на iPhone.'), scores: scores, action: 'apply' };
 	if (st.apply_allowed && st.blocktest_verdict === 'better')
 		return { title: _('Новая стратегия лучше по замеру'), text: _('Её можно применить. Затем проверьте видео на своих устройствах.'), scores: scores, action: 'apply' };
 	if (st.blocktest_verdict === 'better')
@@ -59,7 +61,7 @@ return view.extend({
 
 	ytbDraw: function(d) {
 		var st = d.st, self = this, out = [], busy = yc.busy(st);
-		var current = d.cur.block || '', candidate = st.report_epoch > st.block_epoch ? '' : d.newb || '';
+		var current = d.cur.block || '', candidate = !st.iphone_candidate && st.report_epoch > st.block_epoch ? '' : d.newb || '';
 		var df = yc.diff(current, candidate);
 		var result = comparison(st, current, candidate, df.same, d.bt);
 		function strategy(label, hint, score) {
@@ -69,16 +71,16 @@ return view.extend({
 			]);
 		}
 		var finish = yc.applyOutcome(st, d.log, self);
-		if (!(st.kind === 'apply' && (st.running || finish))) out.push(E('section', { 'class': 'ytb-panel' }, [
+		if (!(st.kind === 'apply' && (st.running || (finish && !st.iphone_candidate)))) out.push(E('section', { 'class': 'ytb-panel' }, [
 			E('h3', {}, result.title), E('p', {}, result.text),
 			E('div', { 'class': 'ytb-grid ytb-pair ytb-compare-pair' }, [
 				strategy(_('Текущая стратегия'), current ? (d.cur.section || _('Сейчас используется на роутере')) : _('Не найдена'), result.scores && result.scores.current),
-				strategy(_('Новая стратегия'), candidate ? df.same ? _('Уже используется') : _('Из последнего подбора · ещё не применяется') : _('Варианта пока нет'), result.scores && result.scores.candidate)
+				strategy(_('Новая стратегия'), candidate ? df.same ? _('Уже используется') : (st.iphone_candidate ? _('Вариант для iPhone · ещё не применяется') : _('Из последнего подбора · ещё не применяется')) : _('Варианта пока нет'), result.scores && result.scores.candidate)
 			]),
 			result.scores ? E('p', { 'class': 'ytb-muted' }, _('Замер двух стратегий: %s').format(yc.dmhm(st.blocktest_epoch))) : '',
 			result.action ? E('button', { 'class': result.secondary ? 'btn' : 'btn cbi-button-action', disabled: busy ? '' : null,
 				click: ui.createHandlerFn(this, function() { return yc.runStep({ kind: result.action }, self); })
-			}, result.action === 'apply' ? _('Применить новую стратегию') : result.repeat ? _('Повторить сравнение · ~4 мин') : _('Сравнить стратегии · ~4 мин')) : '',
+			}, result.action === 'apply' ? (st.iphone_candidate ? _('Применить стратегию для iPhone') : _('Применить новую стратегию')) : result.repeat ? _('Повторить сравнение · ~4 мин') : _('Сравнить стратегии · ~4 мин')) : '',
 			result.search ? E('a', { 'class': 'btn cbi-button-action', href: L.url('admin/services/ytbest/details/search') }, _('Открыть подбор')) : '',
 			current || candidate ? E('details', { 'data-ytb-disclosure': 'diff' }, [
 				E('summary', {}, _('Показать технические различия')),
