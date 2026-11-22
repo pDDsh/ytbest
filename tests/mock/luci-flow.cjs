@@ -78,3 +78,37 @@ assert.equal(rejected.children[0].children, 'Применение не заве�
 assert.equal(rejected.children[3].tag, 'details');
 assert.equal(rejected.children[3].children[1].children, 'Вернул. Новый блок не вставлен.');
 console.log('4 apply feedback scenarios passed');
+
+const homeSource = join(__dirname, '../../openwrt/luci-app-ytbest/htdocs/luci-static/resources/view/ytbest/home.js');
+const home = vm.runInNewContext('(function () {' + readFileSync(homeSource, 'utf8') + '})()', {
+	view: { extend: value => value },
+	yc: { ...common, mobileNav: () => '' },
+	ui: { createHandlerFn: (_, callback) => callback },
+	L: { url: route => route },
+	E: (tag, attributes, children) => ({ tag, attributes, children }),
+	_: text => text,
+	localStorage: { getItem: () => null }
+});
+const status = { ...routine, zapret_running: true };
+const audit = '22.11.2026 12:10 site=100 nodes=45 v=ok';
+function elements(node) {
+	if (Array.isArray(node)) return node.flatMap(elements);
+	if (!node || typeof node !== 'object') return [];
+	return [node, ...elements(node.children)];
+}
+const healthy = elements(home.ytbDraw({ st: status, last: audit }));
+const byClass = (nodes, name) => nodes.find(node => (node.attributes?.class || '').split(' ').includes(name));
+const mainAction = nodes => nodes.filter(node => node.tag === 'button' && (node.attributes?.class || '').split(' ').includes('ytb-primary'));
+assert.equal(mainAction(healthy).length, 1);
+assert.equal(mainAction(healthy)[0].children, 'Проверить текущую стратегию');
+assert.match(elements(byClass(healthy, 'ytb-manual-action')).find(node => node.tag === 'button').children, /Видео не работает/);
+const metrics = byClass(healthy, 'ytb-measurements');
+assert.equal(metrics.tag, 'details');
+assert.equal(metrics.attributes.open, undefined);
+assert.ok(elements(metrics).some(node => node.children === '45%'));
+const guide = byClass(healthy, 'ytb-guide');
+assert.equal(elements(guide).filter(node => node.tag === 'li').length, 4);
+const poor = elements(home.ytbDraw({ st: { ...status, last_check_verdict: 'bad' }, last: audit.replace('v=ok', 'v=bad') }));
+assert.equal(mainAction(poor)[0].children, 'Подобрать новую стратегию');
+assert.equal(byClass(poor, 'ytb-manual-action'), undefined);
+console.log('9 homepage layout assertions passed');

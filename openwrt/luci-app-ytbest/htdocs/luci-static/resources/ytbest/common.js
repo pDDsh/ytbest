@@ -64,7 +64,7 @@ var CSS = [
 	'.ytb-mnav{display:none;margin-bottom:10px;width:100%}',
 	'@media (max-width:600px){.ytb-mnav{display:block}}',
 	'.ytb-mono{font-family:monospace}',
-	'.ytb-shell{--ytb-line:color-mix(in srgb,currentColor 17%,transparent);--ytb-surface:color-mix(in srgb,currentColor 3.5%,transparent);box-sizing:border-box;width:min(100%,74rem);margin:0 auto 24px;min-width:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}',
+	'.ytb-shell{--ytb-line:color-mix(in srgb,currentColor 17%,transparent);--ytb-surface:color-mix(in srgb,currentColor 3.5%,transparent);box-sizing:border-box;width:min(100%,74rem);margin:0 0 24px;min-width:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}',
 	'.ytb-home{width:min(100%,63rem);padding-top:12px}',
 	'.ytb-shell h2,.ytb-shell h3,.ytb-shell h4{color:inherit;line-height:1.25}',
 	'.ytb-shell h3{font-size:1.2rem;margin:0 0 6px}',
@@ -89,6 +89,13 @@ var CSS = [
 	'.ytb-status-score dt{font-size:.9em;font-weight:400}',
 	'.ytb-status-score dd{font-size:1.25em;font-weight:700;margin:0;font-variant-numeric:tabular-nums}',
 	'.ytb-shell .ytb-status-time{margin:0;font-size:.85em}',
+	'.ytb-manual-action{margin-top:10px}',
+	'.ytb-measurements{border-top:1px solid var(--ytb-line);margin-top:14px}',
+	'.ytb-measurements .ytb-status-score{margin:0 0 10px;padding-top:0;border:0}',
+	'.ytb-guide ol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px;margin:12px 0;padding-inline-start:1.4em;list-style:decimal}',
+	'.ytb-guide li::marker{font-weight:700}',
+	'.ytb-guide li p,.ytb-shell .ytb-guide-note{margin:0}',
+	'.ytb-shell .ytb-guide-note{padding-top:10px;border-top:1px solid var(--ytb-line)}',
 	'.ytb-action-card .ytb-kicker{margin-bottom:5px}',
 	'.ytb-primary{font-weight:700;padding:8px 14px}',
 	'.ytb-device-list{margin-top:9px}',
@@ -103,7 +110,7 @@ var CSS = [
 	'.ytb-compare-strategy p:last-child{margin:0}',
 	'.ytb-details>summary{font-size:1.05em}',
 	'.ytb-details-body{padding-top:10px}',
-	'@media(max-width:760px){.ytb-pair{grid-template-columns:minmax(0,1fr)}.ytb-device-row select,.ytb-home .btn{min-height:44px}.ytb-panel,.ytb-shell .ytb-action-card,.ytb-shell .ytb-details{padding:14px}.ytb-home-head{align-items:flex-start;flex-wrap:wrap}}'
+	'@media(max-width:760px){.ytb-pair,.ytb-guide ol{grid-template-columns:minmax(0,1fr)}.ytb-device-row select,.ytb-home .btn{min-height:44px}.ytb-panel,.ytb-shell .ytb-action-card,.ytb-shell .ytb-details{padding:14px}.ytb-home-head{align-items:flex-start;flex-wrap:wrap}}'
 ].join('\n');
 
 function injectCSS() {
@@ -344,7 +351,7 @@ var Common = baseclass.extend({
 		if (verdict === 'weak' || verdict === 'incomplete' || verdict === 'nodata')
 			return { kind: 'check', title: _('Проверьте ещё раз'), text: verdict === 'weak' ? _('Небольшое ухудшение может быть случайным. Повторите замер примерно через 10 минут.') : _('Данных пока недостаточно для решения о замене стратегии.'), label: _('Проверить текущую стратегию') };
 		if (verdict === 'ok')
-			return { kind: 'check', title: st.has_base ? _('Поиск новой стратегии не нужен') : _('Проверка прошла'), text: st.has_base ? _('Если видео у вас работает, оставьте текущую стратегию.') : _('Роутер получил ответ. Сравнивать с прошлым пока не с чем.'), label: _('Проверить ещё раз') };
+			return { kind: 'check', title: st.has_base ? _('Поиск новой стратегии не нужен') : _('Проверка прошла'), text: st.has_base ? _('Если видео работает, оставьте текущую стратегию. Если тормозит на устройстве, запустите подбор кнопкой ниже.') : _('Роутер получил ответ. Сравнивать с прошлым пока не с чем.'), label: _('Проверить текущую стратегию') };
 		return check;
 	},
 

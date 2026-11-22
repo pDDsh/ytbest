@@ -72,15 +72,17 @@ return view.extend({
 		var rep = [];
 		if (d.report) {
 			var acc = /blockcheck2 ПРИНЯЛ/.test(d.report) ? yc.pill('ytb-ok', _('да')) : /НЕ запустил тест блока|НЕ распознал/.test(d.report) ? yc.pill('ytb-bad', _('нет')) : yc.pill('ytb-unk', _('не проверялось'));
-			var verdict = (d.report.match(/^(Новый блок лучше.*|Текущий блок НЕ хуже.*|Разница в пределах шума.*)$/m) || [])[1];
+			var verdict = /^Разница в пределах шума/m.test(d.report) ? _('В этом замере новая стратегия не показала заметного улучшения.') :
+				/^Текущий блок НЕ хуже/m.test(d.report) ? _('По этому замеру лучше оставить текущую стратегию.') :
+				/^Новый блок лучше/m.test(d.report) ? _('В отчёте новый вариант показал лучший результат. На экране сравнения видно, действует ли этот результат сейчас.') : '';
 			var ladder = yc.lines(d.block).filter(function(l) { return /:strategy=\d+$/.test(l); });
 			rep.push(E('section', { 'class': 'ytb-panel' }, [
 				E('h3', {}, _('Отчёт последнего подбора')),
 				E('div', { 'class': 'ytb-muted' }, st.report_epoch ? _('от %s').format(yc.dmhm(st.report_epoch)) : ''),
 				E('p', {}, [ _('blockcheck2 принял блок одной строкой: '), acc ]),
-				verdict ? E('p', {}, E('strong', {}, verdict.split(' - можно вставлять:')[0])) : '',
+				verdict ? E('p', {}, E('strong', {}, verdict)) : '',
 				E('div', { 'class': 'ytb-btns' }, [
-					E('a', { 'class': 'btn', href: L.url('admin/services/ytbest/details/block') }, _('К варианту: проверить и применить'))
+					E('a', { 'class': 'btn', href: L.url('admin/services/ytbest/details/block') }, _('Открыть сравнение стратегий'))
 				]),
 				E('details', { 'data-ytb-disclosure': 'scores' }, [
 					E('summary', {}, _('Кандидаты и результаты по видеосерверам')),
