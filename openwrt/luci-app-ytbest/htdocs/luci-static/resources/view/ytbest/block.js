@@ -68,7 +68,8 @@ return view.extend({
 				score ? E('p', {}, [ E('strong', {}, '%s%%'.format(score[2])), ' ', _('%s из %s соединений').format(score[0], score[1]) ]) : ''
 			]);
 		}
-		out.push(E('section', { 'class': 'ytb-panel' }, [
+		var finish = yc.applyOutcome(st, d.log, self);
+		if (!(st.kind === 'apply' && (st.running || finish))) out.push(E('section', { 'class': 'ytb-panel' }, [
 			E('h3', {}, result.title), E('p', {}, result.text),
 			E('div', { 'class': 'ytb-grid ytb-pair ytb-compare-pair' }, [
 				strategy(_('Текущая стратегия'), current ? (d.cur.section || _('Сейчас используется на роутере')) : _('Не найдена'), result.scores && result.scores.current),
@@ -148,7 +149,7 @@ return view.extend({
 		]));
 
 		return E('div', { 'class': 'ytb-shell' }, [
-			yc.mobileNav('details'), E('h2', {}, _('Сравнение стратегий')), yc.banners(st, self), yc.progress(st, d.log, self), yc.applyOutcome(st, d.log)
+			yc.mobileNav('details'), E('h2', {}, _('Сравнение стратегий')), yc.banners(st, self), yc.progress(st, d.log, self), finish
 		].concat(out, [st.kind === 'apply' ? '' : yc.lastJob(st, d.log)]));
 	},
 

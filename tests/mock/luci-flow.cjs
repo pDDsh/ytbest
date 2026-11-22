@@ -68,7 +68,7 @@ assert.equal(comparison({ ...stamp, blocktest_verdict: 'worse' }, 'active', 'new
 console.log(results.length + ' comparison scenarios passed');
 
 const done = { state: 'done', kind: 'apply', rc: 0 };
-assert.equal(common.applyOutcome(done, 'Готово').children[0].children, 'Стратегия обновлена');
+assert.equal(common.applyOutcome(done, 'Готово').children[0].children, 'Стратегия включена');
 const named = common.applyOutcome({ ...done, apply_section: 'ytbest_20261122_153012', apply_previous: 'ytbest' }, 'Готово');
 assert.match(named.children[1].children, /ytbest_20261122_153012/);
 assert.match(named.children[2].children, /выключены: ytbest/);
@@ -112,3 +112,22 @@ const poor = elements(home.ytbDraw({ st: { ...status, last_check_verdict: 'bad' 
 assert.equal(mainAction(poor)[0].children, 'Подобрать новую стратегию');
 assert.equal(byClass(poor, 'ytb-manual-action'), undefined);
 console.log('9 homepage layout assertions passed');
+
+const searchSource = join(__dirname, '../../openwrt/luci-app-ytbest/htdocs/luci-static/resources/view/ytbest/search.js');
+const search = vm.runInNewContext('String.prototype.format = function (...a) { let i=0; return this.replace(/%s/g, () => a[i++]); };' +
+	'(function () {' + readFileSync(searchSource, 'utf8').replace(/return view\.extend\([\s\S]*$/, 'return { protocolSummary, searchDecision };') + '})()', {
+	yc: common,
+	_: text => text
+});
+const dual = search.protocolSummary('# ytbest-protocols tcp=1 quic=1 q_state=no-client q_ok=0 q_total=0');
+assert.equal(dual.state, 'no-client');
+assert.equal(dual.tcp && dual.quic, true);
+assert.equal(search.protocolSummary('legacy report'), null);
+const fresh = { ...compared, state: 'done', kind: 'fix', apply_allowed: true };
+assert.equal(search.searchDecision(fresh, scoreReport, null).kind, 'apply');
+assert.equal(search.searchDecision(fresh, scoreReport, null).green, true);
+assert.equal(search.searchDecision(fresh, scoreReport, dual).green, false);
+assert.equal(search.searchDecision({ ...fresh, apply_allowed: false }, scoreReport, dual).kind, 'blocktest');
+assert.equal(search.searchDecision({ ...fresh, blocktest_verdict: 'same' }, scoreReport, dual).kind, undefined);
+assert.equal(search.searchDecision({ ...fresh, running: true, kind: 'apply' }, scoreReport, dual), null);
+console.log('9 post-search and protocol display assertions passed');

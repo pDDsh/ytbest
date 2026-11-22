@@ -16,8 +16,8 @@
 # Кандидаты: /root/ytbest/candidates.txt (одна стратегия на строку, # — комментарий).
 # Итог: /root/ytbest/last_report.txt и /root/ytbest/last_block.txt (переживают перезагрузку).
 
-VER=1.4.4
-HELPER_VER=1.4.1
+VER=1.4.5
+HELPER_VER=1.4.5
 HELPER_RELEASE=$HELPER_VER
 SELF=$(readlink -f "$0" 2>/dev/null); [ -n "$SELF" ] || SELF=$0
 # 1.4: из пакета (.ipk/.apk) скрипт лежит в /usr/bin/ytbest, помощники — в /usr/libexec/ytbest,
@@ -998,6 +998,7 @@ do_fix() {
 	trap 'release_lock' EXIT; trap 'release_lock; exit 1' INT TERM
 	rm -f "$BASE/last_blocktest.state" || return 1
 	: > "$RUN/nodes.rank"
+	: > "$RUN/sniff.tsv"
 	if [ $SKIP = 0 ]; then
 		echo "state=running kind=fix mode=sniff cnt=0 total=0 est_min=$((SEC / 60 + 18)) started=$(date +%s) sec=$SEC" > "$STATUS"
 		echo "1/2. Слушаю $SEC с, куда ходит YouTube. ПРЯМО СЕЙЧАС включите видео на ПК или айфоне"
@@ -1049,6 +1050,52 @@ bc_run() {
 	wait "$BPID" 2>/dev/null
 	BPID=""
 	case "$4" in "$RUN"/log.*) persist_log "$4" ;; esac
+}
+
+# QUIC diagnostics are independent of the TCP candidate ranking and apply guard.
+quic_attempts() {
+	awk '
+		/^\* curl_test_http3 ipv[46] / { active=1; next }
+		/^[*-] / && $0 != "- checking without DPI bypass" { active=0 }
+		active && /^\[attempt [0-9]+\] / {
+			total++; if ($0 ~ /\] AVAILABLE[[:space:]]*$/) ok++
+		}
+		END { if (total) printf "%d %d\n", ok, total }
+	' "$1"
+}
+
+do_quic_probe() {
+	local host curl3 counts
+	[ -s "$RUN/sniff.tsv" ] || { echo 'unknown 0 0'; return; }
+	awk -F'\t' 'NF >= 5 { found=1 } END { exit !found }' "$RUN/sniff.tsv" ||
+		{ echo 'old-helper 0 0'; return; }
+	host=$(awk -F'\t' '$5+0 > 0 && $2 ~ /^rr?[0-9]+---sn-[a-z0-9-]+\.googlevideo\.com$/ { print $2; exit }' "$RUN/sniff.tsv")
+	[ -n "$host" ] || { echo 'not-seen 0 0'; return; }
+	curl3="${YTB_HTTP3_CURL:-}"
+	[ -n "$curl3" ] || curl3=$(command -v curl)
+	if [ -z "$curl3" ] || ! "$curl3" --version 2>/dev/null | awk '/^Features:/ { for (i=2; i<=NF; i++) if ($i=="HTTP3") yes=1 } END { exit !yes }'; then
+		echo 'no-client 0 0'; return
+	fi
+	# One observed host, four attempts. blockcheck2 uses --http3-only:
+	# the baseline can never quietly fall back to TCP or apply QUIC rules.
+	BATCH=1 TEST=standard SKIP_PKTWS=1 SKIP_IPBLOCK=1 SKIP_PORTBLOCK=1 \
+		SCANLEVEL=force DOMAINS="$host" IPVS=4 ENABLE_HTTP=0 ENABLE_HTTPS_TLS12=0 \
+		ENABLE_HTTPS_TLS13=0 ENABLE_HTTP3=1 REPEATS=4 CURL_MAX_TIME_QUIC=3 CURL="$curl3" \
+		"$BC" > "$RUN/quic.log" 2>&1 &
+	BPID=$!
+	wait "$BPID"
+	BPID=""
+	counts=$(quic_attempts "$RUN/quic.log")
+	if [ -n "$counts" ]; then printf 'measured %s\n' "$counts"; else echo 'no-result 0 0'; fi
+}
+
+report_protocols() {
+	local tcp_seen quic_seen q_state q_ok q_total
+	tcp_seen=$(awk -F'\t' 'NF == 3 || $4+0 > 0 { yes=1 } END { print yes+0 }' "$RUN/sniff.tsv")
+	quic_seen=$(awk -F'\t' '$5+0 > 0 { yes=1 } END { print yes+0 }' "$RUN/sniff.tsv")
+	read -r q_state q_ok q_total < "$RUN/quic.result"
+	printf '# ytbest-protocols tcp=%s quic=%s q_state=%s q_ok=%s q_total=%s\n' \
+		"$tcp_seen" "$quic_seen" "$q_state" "$q_ok" "$q_total"
 }
 
 # баллы кандидатов по трудным узлам: "сумма_успехов сумма_попыток номер", лучшие сверху
@@ -1129,6 +1176,8 @@ do_fixrun() {
 		sleep 2
 	fi
 	cd "$ZDIR" || exit 1
+	echo "state=running kind=fix mode=quic started=$T0" > "$STATUS"
+	do_quic_probe > "$RUN/quic.result"
 	SCR=2; FIN=3; FREP=8
 	NC=$(wc -l < "$RUN/cand.txt")
 	NN=$(echo $NODES | wc -w)
@@ -1164,7 +1213,7 @@ do_fixrun() {
 	echo "$(date '+%H:%M:%S') трудные: ${HARD:-нет}" >> "$RUN/run.log"
 	if [ -z "$HARD" ]; then
 		restore_zapret
-		{ echo "=== ytbest fix: аварийный подбор ==="; echo; echo "--- Предпроверка (2 опорные строки × 3 попытки, отпечаток браузера) ---"
+		{ echo "=== ytbest fix: аварийный подбор ==="; report_protocols; echo; echo "--- Предпроверка (2 опорные строки × 3 попытки, отпечаток браузера) ---"
 		  awk -F'\t' '{ printf "%-44s %s  %d/%d\n", $1, ($2 == "open" ? "открыт без обхода" : $2 == "soft" ? "мягкий (всё проходит)" : $2 == "nodata" ? "нет данных (не резолвится?)" : "трудный"), $3, $4 }' "$RUN/pre/class.tsv"
 		  echo; echo "Трудных адресов нет: опорные строки проходят везде. Если YouTube при этом не работает —"
 		  echo "проблема не в узлах из списка: повторите ytbest fix, обязательно включив видео в первые 2 минуты."; } > "$RUN/report.txt"
@@ -1215,6 +1264,7 @@ do_fixrun() {
 	fi
 	# предпроверка — в начало отчёта
 	{ echo "=== ytbest fix: аварийный подбор ==="
+	  report_protocols
 	  echo "--- Предпроверка (2 опорные строки × 3 попытки, отпечаток браузера) ---"
 	  awk -F'\t' '{ printf "%-44s %s  %d/%d\n", $1, ($2 == "open" ? "открыт без обхода" : $2 == "soft" ? "мягкий (всё проходит) - пропущен" : $2 == "nodata" ? "нет данных (не резолвится?)" : "трудный - тестирую"), $3, $4 }' "$RUN/pre/class.tsv"
 	  echo; cat "$RUN/report.txt"; } > "$RUN/report.fix"
@@ -1461,7 +1511,7 @@ st_parse() {
 }
 phase_text() {
 	case "$1" in pre) echo "предпроверка" ;; main) echo "кандидаты" ;; extra) echo "расширенный набор" ;; sniff) echo "прослушка узлов" ;;
-		recheck) echo "перепроверка лидеров" ;; blocktest) echo "блок целиком" ;; check) echo "проверка" ;; apply) echo "вставка блока" ;;
+		recheck) echo "перепроверка лидеров" ;; quic) echo "отдельная проверка HTTP/3" ;; blocktest) echo "блок целиком" ;; check) echo "проверка" ;; apply) echo "вставка блока" ;;
 		undo) echo "откат" ;; nodes) echo "поиск узлов" ;; browser) echo "отпечаток браузера" ;; curl) echo "curl" ;; *) echo "$1" ;; esac
 }
 

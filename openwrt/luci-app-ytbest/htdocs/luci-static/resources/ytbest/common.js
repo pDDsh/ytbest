@@ -76,6 +76,7 @@ var CSS = [
 	'.ytb-shell summary{cursor:pointer;padding:8px 0;font-weight:650}',
 	'.ytb-shell .btn:focus-visible,.ytb-shell select:focus-visible,.ytb-shell summary:focus-visible,.ytb-shell a:focus-visible{outline:2px solid currentColor;outline-offset:3px}',
 	'.ytb-panel,.ytb-shell .ytb-action-card,.ytb-shell .ytb-details{box-sizing:border-box;min-width:0;border:1px solid var(--ytb-line);background:var(--ytb-surface);border-radius:12px;padding:18px 20px;color:inherit;margin:0 0 14px}',
+	'.ytb-ready{border-inline-start:4px solid #399366}.ytb-ready .ytb-go{background:#1b643f!important;color:#fff!important;border-color:#1b643f!important}',
 	'.ytb-home-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 18px}',
 	'.ytb-home-head h2{margin:0 0 2px;font-size:clamp(25px,4vw,34px);letter-spacing:-.03em}',
 	'.ytb-status-heading{display:flex;gap:10px;align-items:center;margin-bottom:8px}',
@@ -235,8 +236,11 @@ var Common = baseclass.extend({
 	},
 
 	/* запуск действия: rpc -> уведомление -> обновить страницу */
-	act: function(p, view) {
-		return p.then(function(res) { notify(res); if (view && view.ytbRefresh) return view.ytbRefresh(); }).catch(fail);
+	act: function(p, view, quietStart) {
+		return p.then(function(res) {
+			if (!quietStart || !res || [true, 1, '1'].indexOf(res.ok) < 0) notify(res);
+			if (view && view.ytbRefresh) return view.ytbRefresh();
+		}).catch(fail);
 	},
 
 	confirm: function(title, text, label, cls, fn) {
@@ -362,9 +366,9 @@ var Common = baseclass.extend({
 		case 'check_save': return self.act(callCheck(20, 1), view);
 		case 'check': return self.act(callCheck(20, 0), view);
 		case 'nodes': return self.confirm(_('Найти видеосерверы'), _('Сразу после запуска включите видео на компьютере или телефоне в сети роутера. Когда сбор завершится, повторите проверку.'), _('Начать сбор'), 'cbi-button-action', function() { self.act(callNodes(), view); });
-		case 'fix': return self.confirm(_('Подобрать новую стратегию'), _('Подбор займёт около 20–25 минут. YouTube и Discord могут стать недоступны. Сразу после запуска включите видео на компьютере или телефоне в сети роутера, чтобы он нашёл видеосерверы.'), _('Начать подбор'), 'cbi-button-action', function() { self.act(callFix(1), view); });
-		case 'blocktest': return self.confirm(_('Сравнить стратегии'), _('Роутер сравнит новую и текущую стратегии за 4 минуты. На это время YouTube и Discord могут стать недоступны.'), _('Начать сравнение'), 'cbi-button-action', function() { self.act(callBlocktest('last'), view); });
-		case 'apply': return self.confirm(_('Применить новую стратегию'), _('Роутер включит новую секцию с датой и временем. Прежняя стратегия останется в списке выключенной. Если после проверки станет заметно хуже, роутер вернёт прежние настройки.'), _('Применить стратегию'), 'cbi-button-action', function() { self.act(callApply('last'), view); });
+		case 'fix': return self.confirm(_('Подобрать новую стратегию'), _('Подбор займёт около 20–25 минут. YouTube и Discord могут стать недоступны. Сразу после запуска включите видео на компьютере или телефоне в сети роутера, чтобы он нашёл видеосерверы.'), _('Начать подбор'), 'cbi-button-action', function() { self.act(callFix(1), view, true); });
+		case 'blocktest': return self.confirm(_('Сравнить стратегии'), _('Роутер сравнит новую и текущую стратегии за 4 минуты. На это время YouTube и Discord могут стать недоступны.'), _('Начать сравнение'), 'cbi-button-action', function() { self.act(callBlocktest('last'), view, true); });
+		case 'apply': return self.confirm(_('Применить новую стратегию'), _('Роутер включит новую секцию с датой и временем. Прежняя стратегия останется в списке выключенной. Если после проверки станет заметно хуже, роутер вернёт прежние настройки.'), _('Применить стратегию'), 'cbi-button-action', function() { self.act(callApply('last'), view, true); });
 		}
 	},
 
@@ -391,7 +395,7 @@ var Common = baseclass.extend({
 	progress: function(st, log, view) {
 		var self = this;
 		if (!st || !(st.running || st.state == 'running' || st.state == 'starting' || st.state == 'analyzing')) return E('div');
-		var kindText = { fix: _('Подбор'), start: _('Подбор'), blocktest: _('Проверка блока целиком'), check: _('Проверка'), apply: _('Вставка блока'), undo: _('Откат'), nodes: _('Поиск узлов') }[st.kind] || _('Задача');
+		var kindText = { fix: _('Подбор'), start: _('Подбор'), blocktest: _('Сравниваем стратегии'), check: _('Проверка'), apply: _('Применяем новую стратегию'), undo: _('Откат'), nodes: _('Поиск узлов') }[st.kind] || _('Задача');
 		var pct = st.total > 0 ? st.percent : null;
 		var info = st.total > 0 ? _('%d %% (%d из ~%d проверок), сейчас: %s %s').format(st.percent, st.cnt, st.total, st.phase_text, self.shortHost(st.node || ''))
 			: _('сейчас: %s').format(st.phase_text || st.kind);
@@ -414,22 +418,30 @@ var Common = baseclass.extend({
 	},
 
 	/* итог фоновой задачи (check/apply/undo/nodes): хвост run.log */
-	applyOutcome: function(st, log) {
+	applyOutcome: function(st, log, view) {
 		if (st.kind !== 'apply' || st.running || ['done', 'failed', 'stopped'].indexOf(st.state) < 0) return '';
 		var lines = (log || '').split('\n').filter(function(line) { return line.trim().length; });
 		var failed = st.state !== 'done' || st.rc !== 0;
 		var same = lines.some(function(line) { return line.indexOf('Эта стратегия уже используется') >= 0; });
-		var title = failed ? _('Применение не завершилось') : same ? _('Эта стратегия уже используется') : _('Стратегия обновлена');
+		var title = failed ? _('Применение не завершилось') : same ? _('Эта стратегия уже используется') : _('Стратегия включена');
+		var self = this;
 		return E('section', { 'class': 'ytb-panel', role: 'status' }, [
 			E('h3', {}, title),
 			E('p', {}, failed ? _('Откройте отчёт, чтобы узнать причину и что произошло с настройками.') :
 				same ? _('Настройки остались прежними.') : st.apply_section ?
-					_('Включена новая стратегия: %s. Проверьте воспроизведение видео.').format(st.apply_section) : _('Проверьте воспроизведение видео.')),
+					_('%s. Проверьте видео на ПК и iPhone.').format(st.apply_section) : _('Проверьте видео на ПК и iPhone.')),
 			!failed && !same && st.apply_previous ? E('p', {}, _('Прежние стратегии сохранены и выключены: %s.').format(st.apply_previous)) : '',
 			failed && lines.length ? E('details', { 'data-ytb-disclosure': 'apply-outcome', open: '' }, [
 				E('summary', {}, _('Отчёт о применении')),
 				E('div', { 'class': 'ytb-pre' }, lines.slice(-12).join('\n'))
-			]) : ''
+			]) : '',
+			view && st.apply_epoch && !failed && !same && !self.busy(st) ? E('button', {
+				'class': 'btn', click: ui.createHandlerFn(view, function() {
+					return self.confirm(_('Вернуть прежние настройки'), _('Будет восстановлена копия настроек до последнего применения. Текущая конфигурация тоже сохранится.'), _('Вернуть'), 'cbi-button-negative', function() {
+						self.act(callUndo('', st.apply_conflict ? 1 : 0), view, true);
+					});
+				})
+			}, _('Вернуть прежние настройки')) : ''
 		]);
 	},
 

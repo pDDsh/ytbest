@@ -5,7 +5,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ytbest-helper
-PKG_VERSION:=1.4.1
+PKG_VERSION:=1.4.5
 PKG_RELEASE:=1
 PKG_MAINTAINER:=pDDsh
 

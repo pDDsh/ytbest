@@ -38,76 +38,8 @@ type flowBuf struct {
 }
 
 type stat struct {
-	n   int
-	ips map[string]int
-}
-
-func parseSNI(b []byte) (string, bool, bool) {
-	// returns sni, complete(enough data), isClientHello
-	if len(b) < 5 || b[0] != 0x16 || b[1] != 0x03 {
-		return "", true, false
-	}
-	recLen := int(binary.BigEndian.Uint16(b[3:5]))
-	if len(b) < 5+4 {
-		return "", false, true
-	}
-	if b[5] != 0x01 { // handshake type ClientHello
-		return "", true, false
-	}
-	hsLen := int(b[6])<<16 | int(b[7])<<8 | int(b[8])
-	need := 5 + 4 + hsLen
-	if need > 5+recLen {
-		// ClientHello больше одной TLS-записи — редкость; разбираем то, что есть
-		need = 5 + recLen
-	}
-	if len(b) < need {
-		return "", false, true
-	}
-	p := b[9:need]
-	if len(p) < 2+32+1 {
-		return "", true, true
-	}
-	i := 2 + 32
-	sidLen := int(p[i])
-	i += 1 + sidLen
-	if i+2 > len(p) {
-		return "", true, true
-	}
-	csLen := int(binary.BigEndian.Uint16(p[i:]))
-	i += 2 + csLen
-	if i+1 > len(p) {
-		return "", true, true
-	}
-	cmLen := int(p[i])
-	i += 1 + cmLen
-	if i+2 > len(p) {
-		return "", true, true
-	}
-	extEnd := i + 2 + int(binary.BigEndian.Uint16(p[i:]))
-	i += 2
-	if extEnd > len(p) {
-		extEnd = len(p)
-	}
-	for i+4 <= extEnd {
-		et := binary.BigEndian.Uint16(p[i:])
-		el := int(binary.BigEndian.Uint16(p[i+2:]))
-		i += 4
-		if i+el > extEnd {
-			break
-		}
-		if et == 0 && el >= 5 {
-			q := p[i : i+el]
-			// server_name_list: len(2) type(1) len(2) name
-			if q[2] == 0 {
-				nl := int(binary.BigEndian.Uint16(q[3:5]))
-				if 5+nl <= len(q) {
-					return strings.ToLower(string(q[5 : 5+nl])), true, true
-				}
-			}
-		}
-		i += el
-	}
-	return "", true, true
+	n, tcp, quic int
+	ips          map[string]int
 }
 
 // Main — точка входа ytsniff (вызывается из ytbest-helper).
@@ -168,6 +100,15 @@ func Main() {
 
 	stats := map[string]*stat{}
 	flows := map[flowKey]*flowBuf{}
+	type quicKey struct {
+		flow flowKey
+		cid  string
+	}
+	type quicFlight struct {
+		hello *quicHello
+		seen  time.Time
+	}
+	qflows := map[quicKey]*quicFlight{}
 	done := make(chan struct{})
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -211,9 +152,14 @@ func Main() {
 		}(s.fd, s.raw)
 	}
 
-	record := func(host, ip string) {
-		if *filt != "" && !strings.HasSuffix(host, *filt) {
+	record := func(host, ip string, quic bool) {
+		if host == "" || (*filt != "" && host != *filt && !strings.HasSuffix(host, "."+*filt)) {
 			return
+		}
+		for _, c := range host {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.') {
+				return
+			}
 		}
 		st := stats[host]
 		if st == nil {
@@ -221,7 +167,43 @@ func Main() {
 			stats[host] = st
 		}
 		st.n++
+		if quic {
+			st.quic++
+		} else {
+			st.tcp++
+		}
 		st.ips[ip]++
+	}
+
+	recordQUIC := func(k flowKey, dstIP net.IP, datagram []byte) {
+		if len(datagram) < 8 || binary.BigEndian.Uint16(datagram[2:]) != 443 {
+			return
+		}
+		length := int(binary.BigEndian.Uint16(datagram[4:]))
+		if length < 8 || length > len(datagram) {
+			return
+		}
+		k.sport, k.dport = binary.BigEndian.Uint16(datagram), 443
+		cid, frames := openInitial(datagram[8:length])
+		if frames == nil {
+			return
+		}
+		key := quicKey{k, cid}
+		flight := qflows[key]
+		if flight == nil {
+			if len(qflows) >= 96 {
+				return
+			}
+			flight = &quicFlight{hello: &quicHello{}}
+			qflows[key] = flight
+		}
+		flight.seen = time.Now()
+		if flight.hello != nil {
+			if host, complete := flight.hello.add(frames); complete {
+				record(host, dstIP.String(), true)
+				flight.hello = nil
+			}
+		}
 	}
 
 	handle := func(b []byte, l3 int) {
@@ -237,6 +219,18 @@ func Main() {
 		switch ver {
 		case 4:
 			ihl := int(b[l3]&0x0f) * 4
+			if ihl < 20 || l3+ihl > len(b) || binary.BigEndian.Uint16(b[l3+6:])&0x3fff != 0 {
+				return
+			}
+			if b[l3+9] == 17 {
+				end := l3 + int(binary.BigEndian.Uint16(b[l3+2:]))
+				if end >= l3+ihl && end <= len(b) {
+					copy(k.src[:4], b[l3+12:l3+16])
+					copy(k.dst[:4], b[l3+16:l3+20])
+					recordQUIC(k, net.IP(b[l3+16:l3+20]), b[l3+ihl:end])
+				}
+				return
+			}
 			if b[l3+9] != 6 || len(b) < l3+ihl+20 {
 				return
 			}
@@ -258,6 +252,15 @@ func Main() {
 			}
 			payload = b[t+doff : end]
 		case 6:
+			if len(b) >= l3+40 && b[l3+6] == 17 {
+				end := l3 + 40 + int(binary.BigEndian.Uint16(b[l3+4:]))
+				if end <= len(b) {
+					copy(k.src[:], b[l3+8:l3+24])
+					copy(k.dst[:], b[l3+24:l3+40])
+					recordQUIC(k, net.IP(b[l3+24:l3+40]), b[l3+40:end])
+				}
+				return
+			}
 			if len(b) < l3+40 || b[l3+6] != 6 {
 				return
 			}
@@ -306,7 +309,7 @@ func Main() {
 		sni, complete, isCH := parseSNI(fb.data)
 		if !isCH || complete {
 			if sni != "" {
-				record(sni, fb.dst)
+				record(sni, fb.dst, false)
 			}
 			// поток разобран (или не TLS) — больше не копим, но помним ключ до чистки,
 			// чтобы повторы сегментов не считались новым соединением
@@ -322,6 +325,11 @@ loop:
 			break loop
 		case <-ticker.C:
 			now := time.Now()
+			for k, f := range qflows {
+				if now.Sub(f.seen) > 15*time.Second {
+					delete(qflows, k)
+				}
+			}
 			for k, f := range flows {
 				if now.Sub(f.seen) > 30*time.Second {
 					delete(flows, k)
@@ -375,6 +383,6 @@ loop:
 			ips = append(ips, ip)
 		}
 		sort.Strings(ips)
-		fmt.Printf("%d\t%s\t%s\n", r.st.n, r.host, strings.Join(ips, ","))
+		fmt.Printf("%d\t%s\t%s\t%d\t%d\n", r.st.n, r.host, strings.Join(ips, ","), r.st.tcp, r.st.quic)
 	}
 }
