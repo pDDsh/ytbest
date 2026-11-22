@@ -4,7 +4,8 @@ const { join } = require('node:path');
 const vm = require('node:vm');
 
 const source = join(__dirname, '../../openwrt/luci-app-ytbest/htdocs/luci-static/resources/ytbest/common.js');
-const common = vm.runInNewContext('(function () {' + readFileSync(source, 'utf8') + '})()', {
+const common = vm.runInNewContext('String.prototype.format = function (value) { return this.replace("%s", value); };\n' +
+	'(function () {' + readFileSync(source, 'utf8') + '})()', {
 	baseclass: { extend: value => value },
 	rpc: { declare: () => () => {} },
 	E: (tag, attributes, children) => ({ tag, attributes, children }),
@@ -68,9 +69,12 @@ console.log(results.length + ' comparison scenarios passed');
 
 const done = { state: 'done', kind: 'apply', rc: 0 };
 assert.equal(common.applyOutcome(done, 'Готово').children[0].children, 'Стратегия обновлена');
+const named = common.applyOutcome({ ...done, apply_section: 'ytbest_20261122_153012', apply_previous: 'ytbest' }, 'Готово');
+assert.match(named.children[1].children, /ytbest_20261122_153012/);
+assert.match(named.children[2].children, /выключены: ytbest/);
 assert.equal(common.applyOutcome(done, 'Эта стратегия уже используется').children[0].children, 'Эта стратегия уже используется');
 const rejected = common.applyOutcome({ ...done, rc: 1 }, 'Вернул. Новый блок не вставлен.');
 assert.equal(rejected.children[0].children, 'Применение не завершилось');
-assert.equal(rejected.children[2].tag, 'details');
-assert.equal(rejected.children[2].children[1].children, 'Вернул. Новый блок не вставлен.');
-console.log('3 apply feedback scenarios passed');
+assert.equal(rejected.children[3].tag, 'details');
+assert.equal(rejected.children[3].children[1].children, 'Вернул. Новый блок не вставлен.');
+console.log('4 apply feedback scenarios passed');

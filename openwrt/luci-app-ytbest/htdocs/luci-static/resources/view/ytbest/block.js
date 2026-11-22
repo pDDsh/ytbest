@@ -71,7 +71,7 @@ return view.extend({
 		out.push(E('section', { 'class': 'ytb-panel' }, [
 			E('h3', {}, result.title), E('p', {}, result.text),
 			E('div', { 'class': 'ytb-grid ytb-pair ytb-compare-pair' }, [
-				strategy(_('Текущая стратегия'), current ? _('Сейчас используется на роутере') : _('Не найдена'), result.scores && result.scores.current),
+				strategy(_('Текущая стратегия'), current ? (d.cur.section || _('Сейчас используется на роутере')) : _('Не найдена'), result.scores && result.scores.current),
 				strategy(_('Новая стратегия'), candidate ? df.same ? _('Уже используется') : _('Из последнего подбора · ещё не применяется') : _('Варианта пока нет'), result.scores && result.scores.candidate)
 			]),
 			result.scores ? E('p', { 'class': 'ytb-muted' }, _('Замер двух стратегий: %s').format(yc.dmhm(st.blocktest_epoch))) : '',
@@ -106,7 +106,9 @@ return view.extend({
 				E('div', { 'class': 'ytb-banner', style: 'padding:0;margin:0' }, [
 					E('div', {}, [
 						E('h3', {}, _('История применения и откат')),
-						E('div', { 'class': 'ytb-muted' }, _('Последнее применение: %s').format(st.apply_when))
+						E('div', { 'class': 'ytb-muted' }, _('Последнее применение: %s').format(st.apply_when)),
+						st.apply_section ? E('p', {}, _('Новая секция: %s').format(st.apply_section)) : '',
+						st.apply_previous ? E('p', {}, _('Прежние секции: %s').format(st.apply_previous)) : ''
 					]),
 					E('div', { 'class': 'ytb-btns' }, [
 						E('button', { 'class': 'btn', disabled: busy ? '' : null, click: ui.createHandlerFn(this, function() {

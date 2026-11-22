@@ -357,7 +357,7 @@ var Common = baseclass.extend({
 		case 'nodes': return self.confirm(_('Найти видеосерверы'), _('Сразу после запуска включите видео на компьютере или телефоне в сети роутера. Когда сбор завершится, повторите проверку.'), _('Начать сбор'), 'cbi-button-action', function() { self.act(callNodes(), view); });
 		case 'fix': return self.confirm(_('Подобрать новую стратегию'), _('Подбор займёт около 20–25 минут. YouTube и Discord могут стать недоступны. Сразу после запуска включите видео на компьютере или телефоне в сети роутера, чтобы он нашёл видеосерверы.'), _('Начать подбор'), 'cbi-button-action', function() { self.act(callFix(1), view); });
 		case 'blocktest': return self.confirm(_('Сравнить стратегии'), _('Роутер сравнит новую и текущую стратегии за 4 минуты. На это время YouTube и Discord могут стать недоступны.'), _('Начать сравнение'), 'cbi-button-action', function() { self.act(callBlocktest('last'), view); });
-		case 'apply': return self.confirm(_('Применить новую стратегию'), _('Роутер сохранит копию настроек и обновит содержимое секции ytbest. Если после проверки стало заметно хуже, он вернёт прежнюю стратегию. После применения проверьте видео на своих устройствах.'), _('Применить стратегию'), 'cbi-button-action', function() { self.act(callApply('last'), view); });
+		case 'apply': return self.confirm(_('Применить новую стратегию'), _('Роутер включит новую секцию с датой и временем. Прежняя стратегия останется в списке выключенной. Если после проверки станет заметно хуже, роутер вернёт прежние настройки.'), _('Применить стратегию'), 'cbi-button-action', function() { self.act(callApply('last'), view); });
 		}
 	},
 
@@ -416,7 +416,9 @@ var Common = baseclass.extend({
 		return E('section', { 'class': 'ytb-panel', role: 'status' }, [
 			E('h3', {}, title),
 			E('p', {}, failed ? _('Откройте отчёт, чтобы узнать причину и что произошло с настройками.') :
-				same ? _('Настройки остались прежними.') : _('Имя секции осталось ytbest. Проверьте воспроизведение видео.')),
+				same ? _('Настройки остались прежними.') : st.apply_section ?
+					_('Включена новая стратегия: %s. Проверьте воспроизведение видео.').format(st.apply_section) : _('Проверьте воспроизведение видео.')),
+			!failed && !same && st.apply_previous ? E('p', {}, _('Прежние стратегии сохранены и выключены: %s.').format(st.apply_previous)) : '',
 			failed && lines.length ? E('details', { 'data-ytb-disclosure': 'apply-outcome', open: '' }, [
 				E('summary', {}, _('Отчёт о применении')),
 				E('div', { 'class': 'ytb-pre' }, lines.slice(-12).join('\n'))

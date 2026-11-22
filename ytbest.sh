@@ -16,7 +16,7 @@
 # Кандидаты: /root/ytbest/candidates.txt (одна стратегия на строку, # — комментарий).
 # Итог: /root/ytbest/last_report.txt и /root/ytbest/last_block.txt (переживают перезагрузку).
 
-VER=1.4.3
+VER=1.4.4
 HELPER_VER=1.4.1
 HELPER_RELEASE=$HELPER_VER
 SELF=$(readlink -f "$0" 2>/dev/null); [ -n "$SELF" ] || SELF=$0
@@ -644,7 +644,8 @@ REFS='--payload=tls_client_hello --lua-desync=fakedsplit:pos=midsld:tcp_seq=1000
 # conf_awk РЕЖИМ [ИМЯ]:
 #   list   — строки "имя<TAB>enabled<TAB>youtube(1/0)" для секций strategy
 #   script — значение option script секции ИМЯ (многострочное)
-#   write  — новый конфиг: секция 'ytbest' с блоком из файла $RUN/apply.block
+#   name   — свободное имя секции на основе ИМЯ, с числовым суффиксом при совпадении
+#   write  — новый конфиг: секция ИМЯ с блоком из файла $RUN/apply.block
 #            перед первой YouTube-секцией, остальные YouTube-секции выключены
 conf_awk() {
 	awk -v MODE="$1" -v WANT="${2:-}" -v HL="$HL" -v TS="$C_SECT" -v BF="$RUN/apply.block" -v SQ="'" '
@@ -678,30 +679,34 @@ conf_awk() {
 	FNR == 1 {
 		if (MODE == "list") { for (k = 1; k <= ns; k++) if (typ[ord[k]] == "strategy") print ord[k] "\t" en[ord[k]] "\t" (yt[ord[k]] ? 1 : 0); exit }
 		if (MODE == "script") { print unq(val[WANT, "script"]); exit }
-		# write: шаблон — первая включённая YouTube-секция (не ytbest), иначе ytbest, иначе первая YouTube-секция
+		if (MODE == "name") {
+			s = WANT
+			for (i = 2; s in typ; i++) s = WANT "_" i
+			print s; exit
+		}
+		if (WANT == "" || WANT in typ) { print "SECTION_NAME_UNAVAILABLE" > "/dev/stderr"; exit 4 }
+		# write: заданный шаблон, иначе первая включённая YouTube-секция, иначе первая YouTube-секция.
 		tpl = ""; first = ""
 		for (k = 1; k <= ns; k++) { s = ord[k]; if (typ[s] != "strategy" || !yt[s]) continue
 			if (first == "") first = s
-			if (tpl == "" && en[s] && s != "ytbest") tpl = s }
-		if (TS != "" && (TS in yt) && typ[TS] == "strategy" && TS != "ytbest") tpl = TS   # 1.4: секция-шаблон из настроек
-		if (tpl == "" && ("ytbest" in yt)) tpl = "ytbest"
-		if (tpl == "") for (k = 1; k <= ns; k++) { s = ord[k]; if (typ[s] == "strategy" && yt[s]) { tpl = s; break } }
+			if (tpl == "" && en[s]) tpl = s }
+		if (TS != "" && (TS in yt) && typ[TS] == "strategy") tpl = TS
+		if (tpl == "") tpl = first
 		if (tpl == "") { print "NO_YOUTUBE_SECTION" > "/dev/stderr"; exit 3 }
 		blk = ""; while ((getline l < BF) > 0) blk = blk (blk == "" ? "" : "\n") l
-		newsec = "config strategy " SQ "ytbest" SQ "\n" tl[tpl] "\toption script " SQ blk SQ "\n\toption enabled " SQ "1" SQ "\n"
+		newsec = "config strategy " SQ WANT SQ "\n" tl[tpl] "\toption script " SQ blk SQ "\n\toption enabled " SQ "1" SQ "\n"
 	}
 	# --- проход 2: запись. Прочие YouTube-секции: строка enabled (любая, или её не было) -> enabled '0'
 	MODE == "write" {
 		if ($0 ~ /^config /) {
-			an2++; c = sname(an2); skip = (c == "ytbest")
+			an2++; c = sname(an2)
 			if (c == first && !done) { printf "%s\n", newsec; done = 1 }
-			if (!skip && typ[c] == "strategy" && yt[c]) {
+			if (typ[c] == "strategy" && yt[c] && en[c]) {
 				print; print "\toption enabled " SQ "0" SQ
 				if (en[c]) print "OFF\t" c > "/dev/stderr"
 				next }
 		}
-		if (skip) next
-		if (c != "" && typ[c] == "strategy" && yt[c] && $1 == "option" && $2 == "enabled") next
+		if (c != "" && typ[c] == "strategy" && yt[c] && en[c] && $1 == "option" && $2 == "enabled") next
 		print
 	}' "$CONF" "$CONF"
 }
@@ -735,7 +740,7 @@ state_get() {
 }
 state_put() {
 	# имена секций и путь проверены: только безопасные символы, в одну строку
-	{ echo "FMT=$FMT"; echo "BK=$1"; echo "OFF=$2"; echo "WHEN=$3"; } > "$BASE/apply.state.tmp" && chmod 600 "$BASE/apply.state.tmp" && mv -f "$BASE/apply.state.tmp" "$BASE/apply.state"
+	{ echo "FMT=$FMT"; echo "BK=$1"; echo "OFF=$2"; echo "WHEN=$3"; echo "SECTION=${4:-}"; } > "$BASE/apply.state.tmp" && chmod 600 "$BASE/apply.state.tmp" && mv -f "$BASE/apply.state.tmp" "$BASE/apply.state"
 }
 
 valid_block() {
@@ -1278,6 +1283,7 @@ restart_zapret() {
 }
 
 do_apply() {
+	local new_section
 	YES=0; NOCHK=0; BF="$BASE/last_block.txt"
 	while [ $# -gt 0 ]; do
 		case "$1" in
@@ -1292,19 +1298,21 @@ do_apply() {
 	if W=$(busy_other); then echo "Сейчас нельзя: $W."; return 1; fi
 	tr -d '\r' < "$BF" | grep -v '^[[:space:]]*$' > "$RUN/apply.block"
 	conf_awk list > "$RUN/apply.list" 2>/dev/null
-	ONS=$(awk -F'\t' '$2 == 1 && $3 == 1 && $1 != "ytbest" { printf "%s%s", (n++ ? " " : ""), $1 }' "$RUN/apply.list")
-	if [ -z "$ONS" ] && awk -F'\t' '$1 == "ytbest" && $2 == 1 && $3 == 1 { found = 1 } END { exit !found }' "$RUN/apply.list" &&
-		[ "$(conf_awk script ytbest)" = "$(cat "$RUN/apply.block")" ]; then
-		echo "Эта стратегия уже используется в секции ytbest. Настройки не изменены."
+	ONS=$(awk -F'\t' '$2 == 1 && $3 == 1 { printf "%s%s", (n++ ? " " : ""), $1 }' "$RUN/apply.list")
+	if [ -n "$ONS" ] && [ "${ONS#* }" = "$ONS" ] &&
+		[ "$(conf_awk script "$ONS")" = "$(cat "$RUN/apply.block")" ]; then
+		echo "Эта стратегия уже используется в секции $ONS. Настройки не изменены."
 		return 0
 	fi
 	grep -q "	1$" "$RUN/apply.list" || { echo "В $CONF нет ни одной стратегии с hostlist '$HL' — не знаю, куда вставлять."; return 1; }
+	new_section=$(conf_awk name "ytbest_$(date '+%Y%m%d_%H%M%S')") || return 1
+	echo "$new_section" | grep -qE '^ytbest_[0-9]{8}_[0-9]{6}(_[0-9]+)?$' || { echo "Не удалось выбрать имя новой стратегии."; return 1; }
 	echo "Новый блок ($BF):"
 	sed 's/^/    /' "$RUN/apply.block"
 	echo
 	echo "Что будет сделано:"
 	echo "  1. копия конфига -> $BASE/backup/"
-	echo "  2. секция стратегии 'ytbest' (настройки как у ${ONS:-текущей YouTube-секции}) с этим блоком — включена"
+	echo "  2. новая секция '$new_section' с этим блоком — включена"
 	[ -n "$ONS" ] && echo "  3. выключены (не удалены): $ONS"
 	echo "  $([ -n "$ONS" ] && echo 4 || echo 3). перезапуск Zapret2, проверка; если стало хуже — сам вернёт как было"
 	if [ $YES = 0 ]; then ask_yes "Вставить?" || { echo "Отменено, ничего не менялось."; return 0; }; fi
@@ -1324,10 +1332,10 @@ do_apply() {
 		return 1
 	fi
 	BK=$(backup_now apply) || { echo "Не удалось сделать копию — ничего не меняю."; return 1; }
-	conf_awk write > "$RUN/zapret2.new" 2> "$RUN/apply.err" || { echo "Ошибка сборки конфига: $(head -2 "$RUN/apply.err")"; return 1; }
-	grep -q "^config strategy 'ytbest'" "$RUN/zapret2.new" || { echo "Ошибка сборки конфига — ничего не меняю."; return 1; }
+	conf_awk write "$new_section" > "$RUN/zapret2.new" 2> "$RUN/apply.err" || { echo "Ошибка сборки конфига: $(head -2 "$RUN/apply.err")"; return 1; }
+	grep -Fxq "config strategy '$new_section'" "$RUN/zapret2.new" || { echo "Ошибка сборки конфига — ничего не меняю."; return 1; }
 	if command -v uci >/dev/null 2>&1; then
-		uci_ok "$RUN/zapret2.new" && uci -c "$RUN/ucitest" -q show zapret2.ytbest.script >/dev/null 2>&1 \
+		uci_ok "$RUN/zapret2.new" && uci -c "$RUN/ucitest" -q show "zapret2.$new_section.script" >/dev/null 2>&1 \
 			|| { echo "uci не принял новый конфиг — ничего не меняю."; return 1; }
 	fi
 	write_conf "$RUN/zapret2.new" || { echo "Конфиг не изменён."; return 1; }
@@ -1369,7 +1377,7 @@ do_apply() {
 	fi
 	rm -f "$RUN/apply.inserted"
 	if ! cp "$CONF" "$BASE/apply.after.tmp" ||
-		! state_put "$BK" "$(echo "$ONS" | tr -cd 'A-Za-z0-9_ .-')" "$(date '+%d.%m.%Y %H:%M')" ||
+		! state_put "$BK" "$(echo "$ONS" | tr -cd 'A-Za-z0-9_ .-')" "$(date '+%d.%m.%Y %H:%M')" "$new_section" ||
 		! mv -f "$BASE/apply.after.tmp" "$BASE/apply.after"; then
 		rm -f "$BASE/apply.after.tmp"
 		echo "Новая стратегия используется, но не удалось записать данные отката. Копия прежней: ${BK##*/}."
@@ -1379,7 +1387,7 @@ do_apply() {
 	rm -f "$BASE/apply.pre" "$BASE/apply.post"
 	[ -n "$PRE" ] && [ -s "$RUN/apply.pre" ] && cp "$RUN/apply.pre" "$BASE/apply.pre" && [ -s "$BASE/check.last" ] && cp "$BASE/check.last" "$BASE/apply.post"
 	echo
-	echo "Готово: работает блок 'ytbest'. Стратегия обновлена; имя секции осталось ytbest. Проверьте 4K-ролик и телефон."
+	echo "Готово: работает блок '$new_section'. Прежние секции сохранены. Проверьте 4K-ролик и телефон."
 	echo "Если хуже, чем было:  ytbest undo   (вернёт конфиг из $BK)"
 	echo "Если всё хорошо:      ytbest check --save   (запомнить как эталон)"
 }
@@ -1431,7 +1439,7 @@ do_undo() {
 	fi
 	CUR=$(backup_now undo) || { echo "Не удалось сохранить копию текущего конфига — ничего не меняю."; return 1; }
 	write_conf "$BK" || { echo "Конфиг НЕ возвращён (ошибка записи). Копия цела: $BK"; return 1; }
-	if restart_zapret; then echo "Откатил к $WHEN${PICK:+ (копия $PICK)}${OFF:+: секция ytbest убрана, снова включено: $OFF}. Zapret2 работает."
+	if restart_zapret; then echo "Откатил к $WHEN${PICK:+ (копия $PICK)}${OFF:+: снова включено: $OFF}. Zapret2 работает."
 	else echo "Конфиг возвращён, но Zapret2 не запустился: /etc/init.d/zapret2 start"; fi
 	echo "Конфиг до отката сохранён: ${CUR##*/}"
 	rm -f "$BASE/apply.state" "$BASE/apply.after"
@@ -1526,8 +1534,8 @@ status_json() {
 		if grep -q '^Новый блок лучше' "$BT"; then BTV=better; elif grep -q '^Текущий блок НЕ хуже' "$BT"; then BTV=worse
 		elif grep -q '^Разница в пределах шума' "$BT"; then BTV=same; elif grep -q 'Нет данных по новому блоку' "$BT"; then BTV=nodata; else BTV=current; fi
 	fi
-	AW=""; AE=0; AC=0
-	[ -s "$BASE/apply.state" ] && { AW=$(state_get WHEN | tr -cd '0-9.: '); AE=$(mtime "$BASE/apply.state"); [ -f "$BASE/apply.after" ] && ! cmp -s "$BASE/apply.after" "$CONF" && AC=1; }
+	AW=""; AE=0; AC=0; AS=""; AOFF=""
+	[ -s "$BASE/apply.state" ] && { AW=$(state_get WHEN | tr -cd '0-9.: '); AS=$(state_get SECTION | tr -cd 'A-Za-z0-9_'); AOFF=$(state_get OFF | tr -cd 'A-Za-z0-9_ .-'); AE=$(mtime "$BASE/apply.state"); [ -f "$BASE/apply.after" ] && ! cmp -s "$BASE/apply.after" "$CONF" && AC=1; }
 	APOK=0; candidate_apply_allowed "$BASE/last_block.txt" && APOK=1
 	FREE=$(df -k /overlay 2>/dev/null | awk 'NR == 2 { print $4 }'); case "$FREE" in ''|*[!0-9]*) FREE=-1 ;; esac
 	NB=$(do_backups | wc -l)
@@ -1539,8 +1547,8 @@ status_json() {
 		"$([ $ZR = 1 ] && echo true || echo false)" "$([ $ZS = 1 ] && echo true || echo false)" "$BO" "$([ $PA = 1 ] && echo true || echo false)" "$(jesc "$PW")" "$PL" "$([ -s "$BASE/partial_block.txt" ] && echo true || echo false)"
 	printf '"watchdog":%s,"schedule":%s,"has_base":%s,"base_when":"%s","last_check_when":"%s","last_check_epoch":%d,"last_check_site":%d,"last_check_nodes":%d,"last_check_verdict":"%s",' \
 		"$([ $WD = 1 ] && echo true || echo false)" "$([ $SC = 1 ] && echo true || echo false)" "$([ $HB = 1 ] && echo true || echo false)" "$(jesc "$BW")" "$(jesc "$LW")" "$(mtime "$BASE/check.last")" "$LS" "$LN" "$(jesc "$LV")"
-	printf '"report_epoch":%d,"block_epoch":%d,"blocktest_epoch":%d,"blocktest_accepted":%s,"blocktest_verdict":"%s","apply_allowed":%s,"apply_when":"%s","apply_epoch":%d,"apply_conflict":%s,"backups":%d,"free_kb":%d' \
-		"$(mtime "$BASE/last_report.txt")" "$(mtime "$BASE/last_block.txt")" "$(mtime "$BT")" "$(case "$BTA" in 1) echo true ;; 0) echo false ;; *) echo null ;; esac)" "$BTV" "$([ $APOK = 1 ] && echo true || echo false)" "$(jesc "$AW")" "$AE" "$([ $AC = 1 ] && echo true || echo false)" "$NB" "$FREE"
+	printf '"report_epoch":%d,"block_epoch":%d,"blocktest_epoch":%d,"blocktest_accepted":%s,"blocktest_verdict":"%s","apply_allowed":%s,"apply_when":"%s","apply_section":"%s","apply_previous":"%s","apply_epoch":%d,"apply_conflict":%s,"backups":%d,"free_kb":%d' \
+		"$(mtime "$BASE/last_report.txt")" "$(mtime "$BASE/last_block.txt")" "$(mtime "$BT")" "$(case "$BTA" in 1) echo true ;; 0) echo false ;; *) echo null ;; esac)" "$BTV" "$([ $APOK = 1 ] && echo true || echo false)" "$(jesc "$AW")" "$AS" "$AOFF" "$AE" "$([ $AC = 1 ] && echo true || echo false)" "$NB" "$FREE"
 	# 1.4: первый запуск — шаг (0 не было, 1–2 идёт, 9 конец), итог run|ok|fail|stop, текст
 	FSTEP=$(first_get step); case "$FSTEP" in 1|2|9) ;; *) FSTEP=0 ;; esac
 	FRES=$(first_get result | tr -cd 'a-z')
@@ -1968,7 +1976,7 @@ do_firstrun() {
 	if [ $A1 = 1 ] || [ $A2 = 1 ]; then
 		first_put 2 run "Запоминаю эталон «всё работает» (ytbest check --save, ~1 мин)."
 		sleep 3; /bin/sh "$SELF" check --save >/dev/null 2>&1
-		first_put 9 ok "Готово: блок 'ytbest' вставлен в Zapret2. Проверьте видео; если хуже, чем было: ytbest undo."
+		first_put 9 ok "Готово: новая стратегия включена в Zapret2. Проверьте видео; если хуже, чем было: ytbest undo."
 	elif first_block_new "$B0"; then
 		first_put 9 fail "Блок подобран, но не вставлен (при вставке стало хуже). Отчёт: ytbest report"
 		return 1

@@ -30,7 +30,7 @@ return view.extend({
 		var o;
 		o = s.option(form.Value, 'hostlist', _('Hostlist YouTube в Zapret2'), _('По нему находится YouTube-секция стратегии.'));
 		o.datatype = 'and(minlength(1),maxlength(64))'; o.placeholder = 'list_hosts_youtube'; o.rmempty = false;
-		o = s.option(form.Value, 'zapret_section', _('Секция-шаблон'), _('Пусто — первая включённая стратегия с этим hostlist. Её настройки копируются в секцию «ytbest».'));
+		o = s.option(form.Value, 'zapret_section', _('Секция-шаблон'), _('По умолчанию берётся первая включённая стратегия с этим hostlist. Её параметры копируются в новую секцию с датой и временем.'));
 		o.datatype = 'uciname'; o.optional = true;
 		o = s.option(form.ListValue, 'check_attempts', _('Попыток на адрес при проверке'));
 		[ '10', '20', '30', '40' ].forEach(function(v) { o.value(v); }); o.default = '20';

@@ -76,13 +76,13 @@ O=$(run check -b -n '5;id'); echo "$O" | grep -q 'Недопустимый ар�
 # 5. apply -b (always -y), backups with reason, undo by name, undo -y on conflict
 reset; echo 100 > "$YTB_T/hardrate"   # deterministic before/after (random 40 % could trigger the auto-rollback)
 O=$(run apply -b "$YTB_T/block.txt"); wait_done
-grep -q "^config strategy 'ytbest'" "$YTB_T/zapret2" && grep -q '^state=done kind=apply rc=0' "$YTB_RUN/status" && ok "apply -b: block inserted" || bad "apply -b" "$(cat "$YTB_RUN/run.log")"
+grep -q "^config strategy 'ytbest_" "$YTB_T/zapret2" && grep -q '^state=done kind=apply rc=0' "$YTB_RUN/status" && ok "apply -b: block inserted" || bad "apply -b" "$(cat "$YTB_RUN/run.log")"
 [ -s "$YTB_BASE/apply.pre" ] && [ -s "$YTB_BASE/apply.post" ] && ok "apply: before/after measurements kept" || bad "apply pre/post"
 grep -q '^FMT=2$' "$YTB_BASE/apply.state" && ok "apply.state: FMT=2" || bad "apply.state fmt" "$(cat "$YTB_BASE/apply.state")"
 B=$(run backups); echo "$B" | head -1 | grep -qE '^zapret2\.[0-9]{8}-[0-9]{6}\.apply	[0-9]{2}\.[0-9]{2}\.[0-9]{4} [0-9]{2}:[0-9]{2}	apply$' && ok "backups: name, date, reason" || bad "backups" "$B"
 echo "# changed in LuCI" >> "$YTB_T/zapret2"
-O=$(run undo </dev/null); echo "$O" | grep -q 'Отменено' && grep -q "config strategy 'ytbest'" "$YTB_T/zapret2" && ok "undo: conflict asks (no tty -> cancelled)" || bad "undo conflict" "$O"
-O=$(run undo -b -y); wait_done; ! grep -q "config strategy 'ytbest'" "$YTB_T/zapret2" && grep -q 'Откатил' "$YTB_RUN/run.log" && ok "undo -b -y: forced undo" || bad "undo -y" "$(cat "$YTB_RUN/run.log")"
+O=$(run undo </dev/null); echo "$O" | grep -q 'Отменено' && grep -q "config strategy 'ytbest_" "$YTB_T/zapret2" && ok "undo: conflict asks (no tty -> cancelled)" || bad "undo conflict" "$O"
+O=$(run undo -b -y); wait_done; ! grep -q "config strategy 'ytbest_" "$YTB_T/zapret2" && grep -q 'Откатил' "$YTB_RUN/run.log" && ok "undo -b -y: forced undo" || bad "undo -y" "$(cat "$YTB_RUN/run.log")"
 run backups | grep -q '	undo$' && ok "undo: current config backed up (reason undo)" || bad "undo backup" "$(run backups)"
 N=$(run backups | grep '	apply$' | cut -f1 | head -1)
 O=$(run undo -y "$N"); cmp -s "$YTB_T/zapret2" "$YTB_T/zapret2.orig" && echo "$O" | grep -q "копия $N" && ok "undo NAME: restored chosen backup" || bad "undo NAME" "$O"
@@ -90,7 +90,8 @@ O=$(run undo -y '../../etc/passwd'); echo "$O" | grep -q 'Недопустимо
 run apply -y -n "$YTB_T/block.txt" >/dev/null; sed -i 's/^FMT=2/FMT=7/' "$YTB_BASE/apply.state"
 O=$(run undo -y); echo "$O" | grep -q 'не понимаю формат' && ok "apply.state: newer format refused" || bad "state fmt" "$O"
 i=0; while [ $i -lt 12 ]; do touch "$YTB_BASE/backup/zapret2.2025010${i#?}-00000$((i % 10)).apply"; i=$((i + 1)); done
-run apply -y -n "$YTB_T/block.txt" >/dev/null; [ "$(ls "$YTB_BASE"/backup/zapret2.* | wc -l)" -le 10 ] && ok "backups: at most 10 kept" || bad "backups cap" "$(ls "$YTB_BASE/backup")"
+{ cat "$YTB_T/block.txt"; printf '%s\n' '--lua-desync=multidisorder:pos=midsld'; } > "$YTB_RUN/next.block"
+run apply -y -n "$YTB_RUN/next.block" >/dev/null; [ "$(ls "$YTB_BASE"/backup/zapret2.* | wc -l)" -le 10 ] && ok "backups: at most 10 kept" || bad "backups cap" "$(ls "$YTB_BASE/backup")"
 
 # 6. current block from config
 reset
@@ -206,7 +207,7 @@ O=$(YTB_HOSTLIST=nosuch run first -b); echo "$O" | grep -q "нет ни одно
 echo 100 > "$YTB_T/hardrate"; O=$(run first -b -t 30); echo "$O" | grep -q 'Запущено фоном' && ok "first -b: started" || bad "first start" "$O"
 O=$(run first -b); echo "$O" | grep -q 'уже идёт' && ok "first: second start refused" || bad "first twice" "$O"
 first_done; F=$(cat "$YTB_RUN/first.state")
-echo "$F" | grep -q '^step=9 result=ok' && grep -q "^config strategy 'ytbest'" "$YTB_T/zapret2" && [ -s "$YTB_BASE/check.base" ] && pgrep -x nfqws2 >/dev/null \
+echo "$F" | grep -q '^step=9 result=ok' && grep -q "^config strategy 'ytbest_" "$YTB_T/zapret2" && [ -s "$YTB_BASE/check.base" ] && pgrep -x nfqws2 >/dev/null \
 	&& ok "first: both steps, block applied, baseline saved, zapret2 running" || bad "first run" "$F
 $(tail -25 "$YTB_RUN/first.log")"
 grep -q 'Шаг 2 из 2: ВКЛЮЧИТЕ СЕЙЧАС ВИДЕО' "$YTB_RUN/first.log" && grep -q 'Широкий набор кандидатов' "$YTB_RUN/first.log" && ok "first: step 2 asks for video, wide pool used" || bad "first log" "$(cat "$YTB_RUN/first.log")"
