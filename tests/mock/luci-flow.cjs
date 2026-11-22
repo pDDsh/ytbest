@@ -35,3 +35,30 @@ for (const [name, status, kind, wording] of cases) {
 assert.equal(common.nextStep({ ...routine, running: true }), null);
 assert.equal(common.nextStep({}), null);
 console.log(cases.length + 2 + ' LuCI flow scenarios passed');
+
+const comparisonSource = join(__dirname, '../../openwrt/luci-app-ytbest/htdocs/luci-static/resources/view/ytbest/block.js');
+const comparison = vm.runInNewContext('(function () {' + readFileSync(comparisonSource, 'utf8')
+	.replace(/return view\.extend\([\s\S]*$/, 'return comparison;') + '})()', { _: text => text });
+const scoreReport = 'новый блок   : 15/20 (75 %)  по адресам: demo 15/20\nтекущий (ytbest): 9/20 (45 %)  по адресам: demo 9/20';
+const stamp = { block_epoch: 20, blocktest_epoch: 25, apply_epoch: 5, blocktest_accepted: true };
+const results = [
+	['missing candidate', stamp, 'active', '', false, '', undefined, /пока нет/],
+	['same configuration', stamp, 'active', 'active', true, scoreReport, undefined, /уже используется/],
+	['missing current', stamp, '', 'new', false, scoreReport, undefined, /не найдена/],
+	['current only', { ...stamp, blocktest_verdict: 'current' }, 'active', 'new', false, '', 'blocktest', /неизвестно/],
+	['old report', { ...stamp, block_epoch: 30, blocktest_verdict: 'better' }, 'active', 'new', false, scoreReport, 'blocktest', /неизвестно/],
+	['invalidated report', { ...stamp, blocktest_verdict: 'better' }, 'active', 'new', false, scoreReport, 'blocktest', /повторить/],
+	['verified winner', { ...stamp, blocktest_verdict: 'better', apply_allowed: true }, 'active', 'new', false, scoreReport, 'apply', /Новая стратегия лучше/],
+	['current won in last test', { ...stamp, blocktest_verdict: 'worse' }, 'active', 'new', false, scoreReport, 'blocktest', /текущая стратегия лучше/],
+	['no meaningful improvement', { ...stamp, blocktest_verdict: 'same' }, 'active', 'new', false, scoreReport, 'blocktest', /разницы нет/],
+	['result without counts', { ...stamp, blocktest_verdict: 'same' }, 'active', 'new', false, '', 'blocktest', /не дало ответа/]
+];
+for (const [name, state, current, next, same, report, action, title] of results) {
+	const outcome = comparison(state, current, next, same, report);
+	assert.equal(outcome.action, action, name);
+	assert.match(outcome.title, title, name);
+}
+const verified = comparison({ ...stamp, blocktest_verdict: 'better', apply_allowed: true }, 'active', 'new', false, scoreReport);
+assert.equal(verified.scores.current.join('/'), '9/20/45');
+assert.equal(verified.scores.candidate.join('/'), '15/20/75');
+console.log(results.length + ' comparison scenarios passed');

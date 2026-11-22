@@ -97,6 +97,10 @@ var CSS = [
 	'.ytb-device-row select{box-sizing:border-box;width:100%;min-width:0;min-height:38px;margin:0}',
 	'.ytb-secondary-actions{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:16px 0}',
 	'.ytb-pair{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}',
+	'.ytb-compare-pair{margin:14px 0}',
+	'.ytb-compare-strategy{padding:12px 14px;border:1px solid var(--ytb-line);border-radius:8px}',
+	'.ytb-compare-strategy>strong{display:block;margin-bottom:4px;font-size:1.05em}',
+	'.ytb-compare-strategy p:last-child{margin:0}',
 	'.ytb-details>summary{font-size:1.05em}',
 	'.ytb-details-body{padding-top:10px}',
 	'@media(max-width:760px){.ytb-pair{grid-template-columns:minmax(0,1fr)}.ytb-device-row select,.ytb-home .btn{min-height:44px}.ytb-panel,.ytb-shell .ytb-action-card,.ytb-shell .ytb-details{padding:14px}.ytb-home-head{align-items:flex-start;flex-wrap:wrap}}'
