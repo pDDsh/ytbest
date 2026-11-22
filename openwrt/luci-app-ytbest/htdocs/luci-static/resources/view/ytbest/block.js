@@ -17,111 +17,122 @@ function cmpPill(b, a) {
 	return yc.pill('ytb-ok', _('так же'));
 }
 
+function comparison(st, current, candidate, same, report) {
+	if (!candidate) return { title: _('Новой стратегии пока нет'), text: _('Запустите подбор, чтобы получить вариант для сравнения.'), search: true };
+	if (same) return { title: _('Найденная стратегия уже используется'), text: _('Оба списка настроек совпадают.') };
+	if (!current) return { title: _('Текущая стратегия не найдена'), text: _('Роутер не смог прочитать действующие настройки для сравнения.') };
+	var measured = st.blocktest_epoch && st.blocktest_epoch >= (st.block_epoch || 0) &&
+		(st.iphone_candidate || st.blocktest_epoch > (st.apply_epoch || 0));
+	if (!measured || st.blocktest_verdict === 'current')
+		return { title: _('Пока неизвестно, какая стратегия лучше'), text: _('Запустите сравнение двух стратегий. Замер только текущей стратегии для этого не подходит.'), action: 'blocktest' };
+
+	var scores = {};
+	(report || '').split('\n').forEach(function(line) {
+		var m = line.match(/^(новый блок\s*|текущий \(.*\)):\s*(\d+)\/(\d+)\s*\((\d+) %\)/);
+		if (m && +m[3] > 0) scores[m[1].indexOf('текущий') === 0 ? 'current' : 'candidate'] = m.slice(2);
+	});
+	if (st.iphone_candidate && st.apply_allowed)
+		return { title: _('Вариант для iPhone можно применить'), text: _('Замер роутера прошёл без ухудшения. После применения проверьте видео на iPhone.'), scores: scores, action: 'apply' };
+	if (st.apply_allowed && st.blocktest_verdict === 'better')
+		return { title: _('Новая стратегия лучше по замеру'), text: _('Её можно применить. Затем проверьте видео на своих устройствах.'), scores: scores, action: 'apply' };
+	if (st.blocktest_verdict === 'better')
+		return { title: _('Сравнение нужно повторить'), text: _('Прежний результат больше не разрешает применение новой стратегии.'), action: 'blocktest', repeat: true };
+	if (st.blocktest_accepted && scores.current && scores.candidate) {
+		if (st.blocktest_verdict === 'worse')
+			return { title: _('В последнем замере текущая стратегия лучше'), text: _('Оставьте текущую стратегию.'), scores: scores, action: 'blocktest', repeat: true, secondary: true };
+		if (st.blocktest_verdict === 'same')
+			return { title: _('В последнем замере заметной разницы нет'), text: _('У новой стратегии нет подтверждённого преимущества.'), scores: scores, action: 'blocktest', repeat: true, secondary: true };
+	}
+	return { title: _('Сравнение не дало ответа'), text: _('Сопоставимых результатов для двух стратегий нет.'), action: 'blocktest' };
+}
+
 return view.extend({
 	ytbFetch: function() {
 		return Promise.all([
 			yc.callStatus().catch(function() { return {}; }),
 			yc.callCurrent().catch(function() { return {}; }),
-			yc.read('last_block.txt'), yc.read('last_blocktest.txt'), yc.read('apply.pre'), yc.read('apply.post'), yc.read('check.last'),
+			yc.read('last_block.txt'), yc.read('last_blocktest.txt'), yc.read('apply.pre'), yc.read('apply.post'),
 			yc.callBackups().catch(function() { return []; }),
 			yc.read(yc.T + 'run.log'), yc.read('partial_block.txt')
-		]).then(function(r) { return { st: r[0] || {}, cur: r[1] || {}, newb: r[2], bt: r[3], pre: r[4], post: r[5], last: r[6], backups: r[7] || [], log: r[8], partial: r[9] }; });
+		]).then(function(r) { return { st: r[0] || {}, cur: r[1] || {}, newb: r[2], bt: r[3], pre: r[4], post: r[5], backups: r[6] || [], log: r[7], partial: r[8] }; });
 	},
 
 	load: function() { return this.ytbFetch(); },
 
 	ytbDraw: function(d) {
 		var st = d.st, self = this, out = [], busy = yc.busy(st);
+		var current = d.cur.block || '', candidate = !st.iphone_candidate && st.report_epoch > st.block_epoch ? '' : d.newb || '';
+		var df = yc.diff(current, candidate);
+		var result = comparison(st, current, candidate, df.same, d.bt);
+		function strategy(label, hint, score) {
+			return E('div', { 'class': 'ytb-compare-strategy' }, [
+				E('strong', {}, label), E('p', { 'class': 'ytb-muted' }, hint),
+				score ? E('p', {}, [ E('strong', {}, '%s%%'.format(score[2])), ' ', _('%s из %s соединений').format(score[0], score[1]) ]) : ''
+			]);
+		}
+		var finish = yc.applyOutcome(st, d.log, self);
+		if (!(st.kind === 'apply' && (st.running || (finish && !st.iphone_candidate)))) out.push(E('section', { 'class': 'ytb-panel' }, [
+			E('h3', {}, result.title), E('p', {}, result.text),
+			E('div', { 'class': 'ytb-grid ytb-pair ytb-compare-pair' }, [
+				strategy(_('Текущая стратегия'), current ? (d.cur.section || _('Сейчас используется на роутере')) : _('Не найдена'), result.scores && result.scores.current),
+				strategy(_('Новая стратегия'), candidate ? df.same ? _('Уже используется') : (st.iphone_candidate ? _('Вариант для iPhone · ещё не применяется') : _('Из последнего подбора · ещё не применяется')) : _('Варианта пока нет'), result.scores && result.scores.candidate)
+			]),
+			result.scores ? E('p', { 'class': 'ytb-muted' }, _('Замер двух стратегий: %s').format(yc.dmhm(st.blocktest_epoch))) : '',
+			result.action ? E('button', { 'class': result.secondary ? 'btn' : 'btn cbi-button-action', disabled: busy ? '' : null,
+				click: ui.createHandlerFn(this, function() { return yc.runStep({ kind: result.action }, self); })
+			}, result.action === 'apply' ? (st.iphone_candidate ? _('Применить стратегию для iPhone') : _('Применить новую стратегию')) : result.repeat ? _('Повторить сравнение · ~4 мин') : _('Сравнить стратегии · ~4 мин')) : '',
+			result.search ? E('a', { 'class': 'btn cbi-button-action', href: L.url('admin/services/ytbest/details/search') }, _('Открыть подбор')) : '',
+			current || candidate ? E('details', { 'data-ytb-disclosure': 'diff' }, [
+				E('summary', {}, _('Показать технические различия')),
+				E('p', {}, _('Знаки «−» и «+» показывают, какие строки изменятся.')),
+				E('div', { 'class': 'ytb-grid ytb-pair' }, [
+					E('div', {}, [ E('strong', {}, _('Текущая стратегия')), current ? df.left : '' ]),
+					E('div', {}, [ E('strong', {}, _('Новая стратегия')), candidate ? df.right : '' ])
+				])
+			]) : '',
+			d.bt ? E('details', { 'data-ytb-disclosure': 'comparison-report' }, [
+				E('summary', {}, st.blocktest_verdict === 'current' ? _('Отчёт замера текущей стратегии') : _('Подробный отчёт сравнения')),
+				E('div', { 'class': 'ytb-pre' }, d.bt)
+			]) : '',
+			d.partial ? E('p', { 'class': 'ytb-muted' }, _('Прерванный подбор сохранил частичный результат. Он не участвует в этом сравнении.')) : ''
+		]));
 
-		/* 1. итог применения */
+		/* История применения не участвует в сравнении текущего и нового вариантов. */
 		if (st.apply_when) {
-			var pre = yc.parseCheck(d.pre), post = yc.parseCheck(d.post), last = yc.parseCheck(d.last);
-			var lastNewer = st.last_check_epoch > st.apply_epoch + 120 && d.last != d.post;
-			var after = lastNewer ? last : post;
+			var pre = yc.parseCheck(d.pre), after = yc.parseCheck(d.post);
 			var rows = after.hosts.map(function(a) {
 				var b = yc.baseFor(pre, a.host);
 				return E('tr', { 'class': 'tr' }, [ E('td', { 'class': 'td ytb-mono' }, yc.shortHost(a.host)),
 					E('td', { 'class': 'td' }, b ? b.ok + '/' + b.n : '—'), E('td', { 'class': 'td' }, a.ok + '/' + a.n), E('td', { 'class': 'td' }, cmpPill(b, a)) ]);
 			});
-			var sum = '';
-			if (pre.hosts.length && after.hosts.length) {
-				var ds = after.site - pre.site, dn = after.nodes - pre.nodes;
-				sum = (ds <= -25 || dn <= -25) ? _('стало хуже') : (dn >= 15 || ds >= 15) ? _('стало лучше') : _('так же (в пределах шума)');
-			}
 			out.push(E('section', { 'class': 'ytb-panel' }, [
 				E('div', { 'class': 'ytb-banner', style: 'padding:0;margin:0' }, [
 					E('div', {}, [
-						E('div', { 'class': 'ytb-title' }, _('Блок ytbest применён %s').format(st.apply_when) + (sum ? ' — ' + sum : '')),
-						E('div', { 'class': 'ytb-muted' }, pre.hosts.length ? _('Замер до: %s, после: %s%s.').format(pre.when, after.when, lastNewer ? _(' (перемерено)') : '') : _('Замера до/после нет (применяли с -n или Zapret2 не работал).'))
+						E('h3', {}, _('История применения и откат')),
+						E('div', { 'class': 'ytb-muted' }, _('Последнее применение: %s').format(st.apply_when)),
+						st.apply_section ? E('p', {}, _('Новая секция: %s').format(st.apply_section)) : '',
+						st.apply_previous ? E('p', {}, _('Прежние секции: %s').format(st.apply_previous)) : ''
 					]),
 					E('div', { 'class': 'ytb-btns' }, [
-						E('button', { 'class': 'btn', disabled: busy || !st.zapret_running ? '' : null, click: ui.createHandlerFn(this, function() { return yc.act(yc.callCheck(20, 0), self); }) }, _('Перемерить · ~40 с')),
-						E('button', { 'class': 'btn cbi-button-negative', disabled: st.running ? '' : null, click: ui.createHandlerFn(this, function() {
+						E('button', { 'class': 'btn', disabled: busy ? '' : null, click: ui.createHandlerFn(this, function() {
 							var warn = st.apply_conflict ? _('ВНИМАНИЕ: после применения конфиг Zapret2 ещё меняли (например, в Zapret Manager) — эти изменения пропадут. ') : '';
 							return yc.confirm(_('Откатить'), warn + _('Вернуть конфиг Zapret2, как был до применения (%s)? Текущий тоже сохранится копией.').format(st.apply_when), _('Откатить'), 'cbi-button-negative', function() {
 								yc.act(yc.callUndo('', st.apply_conflict ? 1 : 0), self);
 							});
-						}) }, _('Откатить к прежнему блоку'))
+				}) }, _('Вернуть прежние настройки'))
 					])
 				]),
 				rows.length ? E('details', { 'data-ytb-disclosure': 'measurements' }, [
-					E('summary', {}, _('Замеры до и после')),
+					E('summary', {}, _('Замеры до и после прошлого применения')),
+					E('p', {}, _('До: %s. После: %s.').format(pre.when || '—', after.when || '—')),
 					E('div', { 'class': 'ytb-scroll' }, E('table', { 'class': 'table' }, [
-					E('tr', { 'class': 'tr table-titles' }, [ _('Хост'), _('До'), _('После'), _('Итог') ].map(function(t) { return E('th', { 'class': 'th' }, t); }))
+					E('tr', { 'class': 'tr table-titles' }, [ _('Хост'), _('До прошлого применения'), _('После прошлого применения'), _('Изменение') ].map(function(t) { return E('th', { 'class': 'th' }, t); }))
 					].concat(rows)))
 				]) : ''
 			]));
 		}
 
-		/* 2. блок в Zapret2: было / новый */
-		var df = yc.diff(d.cur.block || '', d.newb);
-		var applied = df.same && !!d.newb;
-		out.push(E('section', { 'class': 'ytb-panel' }, [
-			E('div', { 'class': 'ytb-banner', style: 'padding:0;margin:0 0 8px' }, [
-				E('h3', { style: 'margin:0' }, _('Блок в Zapret2')),
-				E('div', { 'class': 'ytb-btns' }, [
-					E('button', { 'class': 'btn', disabled: busy || !d.newb ? '' : null, click: ui.createHandlerFn(this, function() { return yc.act(yc.callBlocktest('last'), self); }) }, _('Проверить новый блок целиком · ~4 мин')),
-					E('button', { 'class': 'btn', disabled: busy ? '' : null, click: ui.createHandlerFn(this, function() { return yc.act(yc.callBlocktest('current'), self); }) }, _('Проверить только текущий')),
-					E('button', { 'class': 'btn cbi-button-action', disabled: busy || !d.newb || applied || !st.apply_allowed ? '' : null, click: ui.createHandlerFn(this, function() {
-						return yc.confirm(_('Применить блок'), _('Будет сделана копия конфига Zapret2, вставлена секция «ytbest» с новым блоком, прежние YouTube-секции выключены (не удалены), Zapret2 перезапущен. Замер до и после; если станет заметно хуже — автооткат.'), _('Применить'), 'cbi-button-action', function() {
-							yc.act(yc.callApply('last'), self);
-						});
-					}) }, applied ? _('Уже используется') : _('Использовать эти настройки'))
-				])
-			]),
-			!d.newb ? '' : !st.apply_allowed ? E('p', { 'class': 'ytb-muted' }, _('Использовать вариант можно после свежего сравнения с текущими настройками. Если конфиг или вариант изменились, проверку нужно повторить.')) : '',
-			E('details', { 'data-ytb-disclosure': 'diff' }, [
-				E('summary', {}, _('Сравнить настройки')),
-				E('div', { 'class': 'ytb-grid ytb-pair' }, [
-				E('div', {}, [ E('strong', {}, _('Сейчас (секция %s)').format(d.cur.section || '—')), d.cur.block ? df.left : E('p', { 'class': 'ytb-muted' }, _('нет')) ]),
-				E('div', {}, [ E('strong', {}, _('Новый (последний подбор)')), d.newb ? df.right : E('p', { 'class': 'ytb-muted' }, _('Нового блока нет — сначала «Подбор».')) ])
-				])
-			]),
-			d.partial ? E('div', { 'class': 'ytb-btns', style: 'margin-top:8px' }, [
-				E('span', { 'class': 'ytb-muted' }, _('Есть блок из оборванного подбора (целиком не проверялся).')),
-				E('button', { 'class': 'btn', disabled: busy ? '' : null, click: ui.createHandlerFn(this, function() {
-					return yc.confirm(_('Применить частичный блок'), _('Блок собран из проверенного до обрыва и целиком не проверялся. Применить всё равно?'), _('Применить'), 'cbi-button-action', function() { yc.act(yc.callApply('partial'), self); });
-				}) }, _('Применить частичный блок'))
-			]) : ''
-		]));
-
-		/* 3. проверка блока целиком */
-		if (d.bt) {
-			var accepted = /blockcheck2 ПРИНЯЛ/.test(d.bt);
-			var v = { better: [ 'ytb-ok', _('новый лучше текущего') ], worse: [ 'ytb-bad', _('текущий лучше нового') ], same: [ 'ytb-weak', _('разница в пределах шума') ],
-				nodata: [ 'ytb-unk', _('нет данных по новому') ], current: [ 'ytb-unk', _('проверялся только текущий') ] }[st.blocktest_verdict];
-			out.push(E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, _('Проверка блока целиком (%s)').format(yc.dmhm(st.blocktest_epoch))),
-				E('div', { 'class': 'ytb-btns', style: 'margin:6px 0;font-size:15px' }, (d.bt.match(/^(новый блок|текущий)[^:]*: \d+\/\d+ \(\d+ %\)/mg) || []).map(function(l) {
-					var m = l.match(/^(новый блок|текущий)[^:]*: (\d+)\/(\d+) \((\d+) %\)/), p = +m[4];
-					return yc.pill(p >= 80 ? 'ytb-ok' : p >= 50 ? 'ytb-weak' : 'ytb-bad', _('%s: %s из %s соединений (%s %%)').format(m[1] == 'текущий' ? _('текущий блок') : _('новый блок'), m[2], m[3], m[4]));
-				})),
-				E('p', {}, [ _('blockcheck2 принял блок одной строкой: '), accepted ? yc.pill('ytb-ok', _('да')) : yc.pill('ytb-bad', _('нет')), ' ', v ? yc.pill(v[0], v[1]) : '' ]),
-				E('details', {}, [ E('summary', {}, _('Подробно')), E('div', { 'class': 'ytb-pre' }, d.bt) ])
-			]));
-		}
-
-		/* 4. резервные копии */
+		/* Резервные копии. */
 		out.push(E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('Резервные копии конфига Zapret2')),
 			d.backups.length ? E('div', { 'class': 'ytb-scroll' }, E('table', { 'class': 'table' }, [
@@ -140,8 +151,8 @@ return view.extend({
 		]));
 
 		return E('div', { 'class': 'ytb-shell' }, [
-			yc.mobileNav('details'), E('h2', {}, _('Вариант и откат')), yc.banners(st, self), yc.progress(st, d.log, self)
-		].concat(out, [yc.lastJob(st, d.log)]));
+			yc.mobileNav('details'), E('h2', {}, _('Сравнение стратегий')), yc.banners(st, self), yc.progress(st, d.log, self), finish
+		].concat(out, [st.kind === 'apply' ? '' : yc.lastJob(st, d.log)]));
 	},
 
 	render: function(data) {

@@ -23,7 +23,12 @@ pgrep -x nfqws2 >/dev/null || "$YTB_INIT" start; sleep 0.5
 
 busybox sh "$PL" list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if "check_start" in d and "status" in d else 1)' && ok "list: valid JSON" || bad "list"
 O=$(call status); [ "$(printf "%s\n" "$O" | J version)" = "$(sed -n 's/^VER=//p' "$S" | head -1)" ] && ok "status: passthrough JSON" || bad "status" "$O"
+[ "$(printf "%s\n" "$O" | J config_epoch)" = "$(date -r "$YTB_CONF" +%s)" ] && ok "status: configuration modification time" || bad "status config_epoch" "$O"
 [ "$(printf "%s\n" "$O" | J apply_allowed)" = False ] && ok "status: untested candidate cannot be applied" || bad "apply_allowed before comparison" "$O"
+O=$(call apply_start '{"which":"last"}'); [ "$(printf "%s\n" "$O" | J ok)" = False ] && printf "%s\n" "$O" | J msg | grep -q 'не прошла свежее сравнение' && ok "apply_start: rejects before starting a background job" || bad "apply_start invalid" "$O"
+O=$(call fix_start '{"sniff":0,"iphone":"invalid"}')
+[ "$(printf "%s\n" "$O" | J ok)" = False ] && printf "%s\n" "$O" | J msg | grep -q 'iphone:' \
+	&& ok "fix_start: iphone mode validated" || bad "fix_start iphone" "$O"
 O=$(call check_start '{"attempts":7,"save":0}'); [ "$(printf "%s\n" "$O" | J ok)" = False ] && ok "check_start: attempts validated" || bad "check attempts" "$O"
 O=$(call check_start '{"attempts":10,"save":"1;id"}'); [ "$(printf "%s\n" "$O" | J ok)" = False ] && ok "check_start: save validated" || bad "check save" "$O"
 O=$(call check_start '{"attempts":10,"save":1}'); [ "$(printf "%s\n" "$O" | J ok)" = True ] && ok "check_start: started" || bad "check start" "$O"
@@ -35,10 +40,11 @@ sig() { sha256sum "$1" | cut -d' ' -f1; }
 printf 'CONF_SIG=%s\nBLOCK_SIG=%s\nREPORT_SIG=%s\n' \
 	"$(sig "$YTB_T/zapret2")" "$(sig "$YTB_BASE/last_block.txt")" "$(sig "$YTB_BASE/last_blocktest.txt")" > "$YTB_BASE/last_blocktest.state"
 O=$(call status); [ "$(printf "%s\n" "$O" | J apply_allowed)" = True ] && ok "status: verified candidate can be applied" || bad "apply_allowed after comparison" "$O"
-O=$(call apply_start '{"which":"last"}'); printf "%s\n" "$O" | J msg | grep -q 'Запущено фоном' && wait_done && grep -q "config strategy 'ytbest'" "$YTB_T/zapret2" && ok "apply_start: applied (last_block.txt)" || bad "apply_start" "$O
+O=$(call apply_start '{"which":"last"}'); printf "%s\n" "$O" | J msg | grep -q 'Запущено фоном' && wait_done && grep -q "config strategy 'ytbest_" "$YTB_T/zapret2" && ok "apply_start: applied (last_block.txt)" || bad "apply_start" "$O
 $(tail -5 "$YTB_RUN/run.log")"
 O=$(call backups); [ "$(printf "%s\n" "$O" | J backups.0.reason)" = apply ] && ok "backups: array with reason" || bad "backups" "$O"
-O=$(call current); [ "$(printf "%s\n" "$O" | J section)" = ytbest ] && printf "%s\n" "$O" | J block | grep -q circular && ok "current: section ytbest + block" || bad "current" "$O"
+O=$(call current); printf "%s\n" "$O" | J section | grep -qE '^ytbest_[0-9]{8}_[0-9]{6}(_[0-9]+)?$' &&
+	printf "%s\n" "$O" | J block | grep -q circular && ok "current: dated section + block" || bad "current" "$O"
 O=$(call undo_start '{"backup":"../../etc/shadow","force":0}'); [ "$(printf "%s\n" "$O" | J ok)" = False ] && ok "undo_start: backup name validated" || bad "undo name" "$O"
 O=$(call undo_start '{"backup":"","force":1}'); [ "$(printf "%s\n" "$O" | J ok)" = True ] && wait_done && cmp -s "$YTB_T/zapret2" "$YTB_T/zapret2.orig" && ok "undo_start: restored" || bad "undo_start" "$O"
 O=$(call report_partial); printf "%s\n" "$O" | J text | grep -q 'Оборванного подбора нет' && ok "report_partial: text" || bad "report_partial" "$O"

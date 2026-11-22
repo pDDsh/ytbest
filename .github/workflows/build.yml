@@ -43,6 +43,7 @@ jobs:
             node -e "new Function(require('fs').readFileSync('$f','utf8'))" || exit 1
           done
           for f in openwrt/luci-app-ytbest/root/usr/share/*/*/*.json; do python3 -m json.tool "$f" >/dev/null || exit 1; done
+          node tests/mock/luci-flow.cjs
       - name: Shell syntax
         run: |
           busybox sh -n ytbest.sh
@@ -53,7 +54,11 @@ jobs:
       - name: Mock tests 1.4
         run: sh tests/mock/edge14.sh
       - name: Candidate apply guard
-        run: sh tests/mock/edge15.sh
+        run: |
+          sh tests/mock/edge15.sh
+          sh tests/mock/reapply.sh
+          sh tests/mock/iphone.sh
+          sh tests/mock/protocols.sh
       - name: rpcd plugin
         run: sh tests/mock/rpcd.sh
 

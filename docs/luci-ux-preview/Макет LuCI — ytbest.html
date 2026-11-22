@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ytbest · Макет LuCI</title>
+<style>
+:root{color-scheme:light;--bg:#eef2f8;--surface:#fff;--surface2:#f5f7fb;--ink:#172338;--muted:#506078;--line:#dae2ee;--accent:#2451d4;--accent-hover:#193eb3;--accent-soft:#e9efff;--accent-text:#1c44b8;--good:#136b50;--good-bg:#e2f5ed;--warn:#8a520b;--warn-bg:#fff1da;--shadow:0 14px 38px #22385810;--radius:24px;--hero:linear-gradient(121deg,#192a6f,#283d96 76%,#364eac);--hero-line:#c9d7ff35;--hero-icon:#d9e3ff60}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101319;--surface:#191f29;--surface2:#232c3a;--ink:#f3f6fd;--muted:#b7c3d5;--line:#364356;--accent:#a5bdff;--accent-hover:#c3d4ff;--accent-soft:#29394f;--accent-text:#c8d7ff;--good:#a3e9cf;--good-bg:#20423b;--warn:#ffdb9c;--warn-bg:#48391f;--shadow:0 14px 38px #0003;--hero:linear-gradient(122deg,#16233e,#233459 74%,#2c4066);--hero-line:#b4caff2b;--hero-icon:#afc5ff54}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}button,input{font:inherit}button{cursor:pointer}button:disabled{cursor:default}button:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:3px}a{color:var(--accent-text)}button,summary{touch-action:manipulation}button{transition:background .16s,border-color .16s,color .16s}h1,h2,h3,p{margin:0}h1,h2,h3{text-wrap:balance}p{text-wrap:pretty}button{min-height:44px}
+header{border-bottom:1px solid var(--line);background:var(--surface)}.bar{max-width:1170px;margin:auto;padding:14px 28px;display:flex;align-items:center;gap:22px;justify-content:space-between}.brand{display:flex;align-items:center;gap:11px;font-weight:780;font-size:22px;letter-spacing:-.035em}.brand small{color:var(--muted);font-size:13px;font-weight:550;letter-spacing:0;border-left:1px solid var(--line);padding-left:11px}.logo{width:34px;height:34px;display:grid;place-items:center;border-radius:11px;background:#2846b4;color:white}.logo span{position:relative;width:16px;height:12px;border:1.6px solid currentColor;border-radius:4px}.logo span::after{content:"";position:absolute;left:5px;top:2px;border-left:5px solid currentColor;border-top:3px solid transparent;border-bottom:3px solid transparent}
+.nav{display:flex;gap:4px}.nav button,.theme{background:transparent;color:var(--muted);border:1px solid transparent;border-radius:12px;padding:8px 13px;font-weight:650;font-size:14px;white-space:nowrap}.nav button:hover,.theme:hover{background:var(--surface2);color:var(--ink)}.nav button[aria-current=page]{background:var(--accent-soft);color:var(--accent-text)}.theme{border-color:var(--line);font-weight:600}
+main{max-width:1170px;margin:auto;padding:49px 28px 35px}.heading{margin-bottom:28px;display:flex;align-items:flex-end;justify-content:space-between;gap:14px}.heading h1{font-size:clamp(32px,5.1vw,54px);font-weight:780;letter-spacing:-.06em;line-height:1.05}.heading p{margin-top:11px;color:var(--muted);font-size:15px}.demo{font-size:13px;font-weight:650;color:var(--muted);padding:6px 11px;border:1px solid var(--line);border-radius:999px;background:var(--surface);white-space:nowrap}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 302px;gap:24px;align-items:start}.card,.scenarios{border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);overflow:hidden;min-width:0}.hero{min-height:210px;position:relative;overflow:hidden;background:var(--hero);color:white;padding:29px 32px;display:flex;align-items:flex-end;isolation:isolate}.hero::before,.hero::after{content:"";position:absolute;border:1px solid var(--hero-line);width:300px;height:300px;border-radius:50%;right:-50px;top:-110px;z-index:-1}.hero::after{width:380px;height:380px;right:-90px;top:-150px}.hero-copy{max-width:78%}.hero-label{display:inline-flex;gap:8px;align-items:center;font-size:13px;color:#e2eaff;font-weight:670;margin-bottom:12px}.hero-label::before,.scenario-marker,.pill::before{content:"";width:8px;height:8px;flex:none;border-radius:50%;background:currentColor}.hero-label.good::before{background:#aaf1d1}.hero-label.warn::before{background:#ffdc9e}.hero h2{font-size:clamp(24px,3vw,38px);font-weight:740;line-height:1.13;letter-spacing:-.044em}.hero p{margin-top:9px;color:#e6ecff;font-size:14px;line-height:1.5}.emblem{position:absolute;right:37px;top:49px;width:85px;height:85px;border:1px solid var(--hero-icon);border-radius:24px;display:grid;place-items:center;background:#c8d5ff1d;box-shadow:0 0 0 10px #c8d5ff0e;transform:rotate(-8deg);z-index:-1}
+.emblem .device{display:block;width:31px;height:19px;border:2px solid #f4f6ff;border-radius:6px;position:relative}.emblem .device::before{content:"";position:absolute;left:5px;bottom:5px;width:3px;height:3px;border-radius:50%;background:white;box-shadow:6px 0 white}.emblem .device::after{content:"";position:absolute;right:5px;top:-11px;width:2px;height:10px;background:white;border-radius:3px;transform:rotate(22deg);transform-origin:bottom}
+.body{padding:26px 32px}.body>h3{font-size:17px;letter-spacing:-.02em}.intro{font-size:14px;color:var(--muted);margin-bottom:18px}.rows{margin:0 0 22px}.row{display:flex;gap:14px;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1px solid var(--line);min-height:50px}.row:first-child{padding-top:0;min-height:40px}.row strong{font-size:14px;font-weight:670}.row span:last-child{text-align:right;font-size:13px;color:var(--muted)}.row .pill{color:var(--good)!important}.row .pill.muted{color:var(--muted)!important}.pill{display:inline-flex;align-items:center;gap:7px;padding:4px 9px;font-weight:680;border-radius:999px;background:var(--good-bg)}.pill.muted{background:var(--surface2)}.pill::before{width:6px;height:6px}.action+.action{margin-left:8px}.action{border:1px solid var(--line);border-radius:12px;padding:10px 15px;background:var(--surface);color:var(--ink);font-weight:660;font-size:14px;line-height:1.35}.action:hover{background:var(--surface2)}.action.primary{color:white;background:var(--accent);border-color:var(--accent)}.action.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}:root[data-theme=dark] .action.primary{color:#102148}.action.text{padding-left:5px;padding-right:5px;border-color:transparent;color:var(--accent-text);background:transparent}.action.text:hover{text-decoration:underline}.action.cancel{color:var(--warn)}.action[disabled]{opacity:.55}.actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.actions .action+.action{margin-left:0}
+details.telemetry{margin-top:18px;border-top:1px solid var(--line)}summary{cursor:pointer;min-height:44px;padding:12px 0;color:var(--muted);font-size:14px;font-weight:650}details.telemetry p{color:var(--muted);font-size:14px;padding-bottom:8px}.scenarios{padding:18px}.scenarios h2{font-size:17px;letter-spacing:-.02em}.scenarios p{color:var(--muted);font-size:13px;margin:2px 0 13px}.scenario-list{display:grid;gap:4px}.scenario-list button{display:flex;gap:10px;align-items:center;text-align:left;border:1px solid transparent;background:transparent;border-radius:11px;width:100%;min-height:44px;padding:7px 9px;color:var(--ink);font-size:14px}.scenario-list button:hover{background:var(--surface2)}.scenario-list button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-text);font-weight:690}.scenario-marker{color:var(--muted);width:6px;height:6px}.scenario-list button[aria-pressed=true] .scenario-marker{color:var(--accent-text)}.scenario-list b{margin-left:auto;font-weight:650;font-size:14px}
+.note{background:var(--warn-bg);color:var(--warn);padding:12px 14px;border-radius:12px;font-size:14px;margin:0 0 16px}.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:2px 0 18px}.sample{border:1px solid var(--line);background:var(--surface2);border-radius:15px;padding:15px 16px;overflow-wrap:anywhere}.sample.alt{background:var(--accent-soft);color:var(--accent-text)}.sample span{display:block;font-size:13px;color:var(--muted)}.sample strong{display:block;font-size:28px;line-height:1.2;margin:5px 0;letter-spacing:-.04em}.sample small{display:block;font-size:12px;margin-top:6px}.meter{display:block;width:100%;height:10px;appearance:none;border:0;border-radius:8px;overflow:hidden;background:var(--accent-soft);margin:6px 0 9px}.meter::-webkit-progress-bar{background:var(--accent-soft)}.meter::-webkit-progress-value{background:var(--accent);border-radius:8px}.meter::-moz-progress-bar{background:var(--accent)}.time{font-size:14px;color:var(--muted);margin:0 0 17px;font-variant-numeric:tabular-nums}.check{display:flex;gap:11px;align-items:center;min-height:44px;font-size:14px;margin:5px 0 14px;font-weight:650}.check input{width:21px;height:21px;accent-color:var(--accent);margin:0;flex:none}.footer{max-width:1170px;margin:0 auto;padding:0 28px 28px;color:var(--muted);font-size:13px}
+dialog{width:min(440px,calc(100% - 28px));border:1px solid var(--line);border-radius:22px;background:var(--surface);color:var(--ink);padding:25px;box-shadow:0 20px 60px #0004}dialog::backdrop{background:#14203587}dialog h2{font-size:23px;line-height:1.17;letter-spacing:-.04em}dialog p{margin:11px 0 20px;color:var(--muted);font-size:15px}dialog form{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:850px){.layout{grid-template-columns:minmax(0,1fr) 235px;gap:16px}.bar{gap:9px}.hero,.body{padding-left:23px;padding-right:23px}.emblem{right:25px}}
+@media(max-width:680px){.bar{display:grid;grid-template-columns:1fr auto;gap:8px;padding:12px 16px}.nav{grid-row:2;grid-column:1/-1;flex-wrap:wrap}.nav button{padding:6px 11px}.theme{grid-column:2;grid-row:1}.brand small{display:none}main{padding:27px 14px 24px}.heading{align-items:flex-start;flex-direction:column;margin-bottom:16px}.heading p{margin-top:7px}.layout{grid-template-columns:1fr}.hero{padding:21px;min-height:175px}.hero-copy{max-width:86%}.hero h2{letter-spacing:-.037em}.emblem{width:57px;height:57px;right:20px;top:28px;opacity:.55;transform:rotate(-8deg)}.hero::before{right:-130px}.hero::after{right:-170px}.body{padding:19px}.actions .action.primary{flex:1 1 100%;text-align:center}.actions .action.text{padding-left:0}.scenarios{padding:15px}.footer{padding:0 15px 20px}}
+@media(max-width:400px){.compare{grid-template-columns:1fr}.row{gap:8px}.heading h1{font-size:33px}}
+@media(prefers-reduced-motion:reduce){*,*::after,*::before{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <div class="brand"><span class="logo" aria-hidden="true"><span></span></span>ytbest <small>Панель роутера</small></div>
+  <nav class="nav" aria-label="Разделы"><button type="button" data-nav="home">Главная</button><button type="button" data-nav="search">Подбор</button><button type="button" data-nav="compare">Сравнение</button></nav>
+  <button class="theme" type="button" id="theme">Тёмная тема</button>
+</div></header>
+<main>
+  <div class="heading"><div><h1 id="page-title"></h1><p id="page-subtitle"></p></div><span class="demo">Режим демонстрации</span></div>
+  <div class="layout">
+    <section class="card" id="screen" aria-labelledby="state-title"></section>
+    <aside class="scenarios" aria-labelledby="scenarios-title"><h2 id="scenarios-title">Сценарии макета</h2><p>Выберите состояние или пройдите путь кнопками на экране.</p><div class="scenario-list" id="scenarios"></div></aside>
+  </div>
+</main>
+<footer class="footer">Пример LuCI для ytbest · данные и действия симулируются.</footer>
+<dialog id="confirmation" aria-labelledby="confirm-title" aria-describedby="confirm-copy">
+  <h2 id="confirm-title"></h2><p id="confirm-copy"></p>
+  <form method="dialog"><button type="submit" class="action" value="cancel" autofocus>Отмена</button><button type="submit" class="action primary" id="confirm-button" value="accept"></button></form>
+</dialog>
+<script>
+'use strict';
+const $ = (selector) => document.querySelector(selector);
+const screen = $('#screen');
+const modal = $('#confirmation');
+const scenarios = {
+  ready: 'Всё работает', phone: 'Только iPhone', running: 'Проверка идёт',
+  search: 'Полный подбор', better: 'Новый вариант готов', stale: 'Замер устарел',
+  applied: 'Стратегия включена', restored: 'Прежняя восстановлена'
+};
+const sections = {
+  home: ['YouTube на роутере', 'Статус соединения и действия для восстановления видео'],
+  search: ['Поиск настроек', 'Полный подбор с отдельной опцией для iPhone'],
+  compare: ['Сравнение стратегий', 'Действующая версия и вариант для включения']
+};
+const oldVersion = 'ytbest_20261122_153539';
+const newVersion = 'ytbest_20261122_172039';
+let scenario = 'ready', route = 'home', review = 'none', iphone = false, tested = false;
+let job = null, interval = null, acceptAction = null;
+let focusBack = null;
+
+const button = (label, action, kind = '') =>
+  '<button type="button" class="action ' + kind + '" data-action="' + action + '">' + label + '</button>';
+const actions = (...items) => '<div class="actions">' + items.join('') + '</div>';
+const row = (label, value) => '<div class="row"><strong>' + label + '</strong><span>' + value + '</span></div>';
+const pill = (label, muted = false) => '<span class="pill' + (muted ? ' muted' : '') + '">' + label + '</span>';
+const details = (label, text) => '<details class="telemetry"><summary>' + label + '</summary><p>' + text + '</p></details>';
+function card(label, title, subtitle, content, tone = 'good') {
+  return '<div class="hero"><div class="hero-copy"><div class="hero-label ' + tone + '">' + label +
+    '</div><h2 id="state-title" tabindex="-1">' + title + '</h2><p>' + subtitle +
+    '</p></div><div class="emblem" aria-hidden="true"><span class="device"></span></div></div><div class="body">' + content + '</div>';
+}
+function compare(stale = false) {
+  const data = '<div class="compare"><div class="sample"><span>Текущая · включена</span><strong>37,5%</strong><span>9 из 24 соединений</span><small>' + oldVersion +
+    '</small></div><div class="sample alt"><span>Новая · кандидат</span><strong>62,5%</strong><span>15 из 24 соединений</span><small>' +
+    (iphone ? 'Поправка для iPhone' : 'Из полного подбора') + '</small></div></div>';
+  return card(stale ? 'Требуется новый замер' : 'Сравнение завершено',
+    stale ? 'Результат устарел' : 'Вариант можно включить',
+    stale ? 'Текущая стратегия остаётся активной.' : 'Замер TCP/TLS с роутера. Видео на iPhone проверяется вручную.',
+    data + actions(stale ? button('Сравнить снова · ~4 мин', 'compare', 'primary') :
+      button('Включить вариант', 'apply', 'primary'), button('На главную', 'home', 'text')) +
+      details('О замере', 'В макете показаны условные результаты двух стратегий. В LuCI решение о применении принимает роутер по свежему сравнению.'), stale ? 'warn' : 'good');
+}
+function render() {
+  document.title = 'ytbest · ' + sections[route][0];
+  $('#page-title').textContent = sections[route][0];
+  $('#page-subtitle').textContent = sections[route][1];
+  document.querySelectorAll('[data-nav]').forEach(el => {
+    if (el.dataset.nav === route) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  });
+  $('#scenarios').innerHTML = Object.entries(scenarios).map(([key,label]) => '<button type="button" data-scenario="' + key + '" aria-pressed="' +
+    (scenario === key) + '"><span class="scenario-marker" aria-hidden="true"></span>' + label + '<b aria-hidden="true">›</b></button>').join('');
+  if (job) {
+    const stop = ['search','compare'].includes(job.kind) ? actions(button(job.kind === 'search' ? 'Остановить подбор' : 'Остановить сравнение','stop','cancel')) : '';
+    screen.innerHTML = card('Задача выполняется', job.title, job.blurb,
+      '<progress class="meter" id="meter" aria-label="Прогресс демонстрации" max="' + job.seconds + '"></progress><p class="time" id="time"></p>' + stop, 'warn');
+    updateTime();
+    return;
+  }
+  if (route === 'search') {
+    screen.innerHTML = card('20–25 минут', 'Подобрать стратегию', 'Роутер соберёт новый вариант и сравнит его с текущим.',
+      '<p class="note">YouTube и Discord могут временно прерваться у всех дома.</p><label class="check"><input type="checkbox" id="search-iphone"' +
+      (iphone ? ' checked' : '') + '>Учесть iPhone при подборе</label>' + actions(button('Начать подбор','search','primary')) +
+      details('Что происходит при подборе','Галочка добавляет поправку к новому варианту до сравнения. Для включения стратегии потребуется отдельное подтверждение.'), 'warn');
+    return;
+  }
+  if (route === 'compare' || scenario === 'better' || scenario === 'stale') {
+    screen.innerHTML = review === 'none' ?
+      card('Сравнение стратегий','Нового варианта пока нет','Сначала подготовьте вариант из действующей стратегии или начните полный подбор.',
+        actions(button('Вариант для iPhone','phone','primary'), button('Открыть полный подбор','open-search','text')), 'warn') : compare(review === 'stale');
+    return;
+  }
+  if (scenario === 'phone') {
+    screen.innerHTML = card('Воспроизведение на устройстве','Проблема только на iPhone',
+      'Подготовим вариант на основе действующей стратегии и сравним его с ней.',
+      '<p class="note">Сравнение займёт около 4 минут. YouTube и Discord могут временно прерваться.</p>' +
+      actions(button('Сравнить вариант для iPhone','quick','primary'),button('Полный подбор','open-search','text')), 'warn');
+    return;
+  }
+  if (scenario === 'applied') {
+    screen.innerHTML = card('Изменения применены', 'Новая стратегия включена', 'Откройте ролик на iPhone в Wi-Fi этого роутера.',
+      '<div class="rows">' + row('Активная стратегия', newVersion) +
+      row('Видео на iPhone', tested ? pill('Работает') : pill('Ожидает проверки',true)) + '</div>' +
+      actions(button(tested ? 'На главную' : 'Видео работает', tested ? 'home' : 'tested', 'primary'),
+      button('Вернуть прежнюю','undo','text')) + details('Почему нужна ручная проверка','Замер с роутера показывает, как проходят его соединения. Воспроизведение подтверждает сам iPhone.'));
+    return;
+  }
+  if (scenario === 'restored') {
+    screen.innerHTML = card('Возврат завершён','Прежняя стратегия восстановлена','Она снова используется на роутере.',
+      '<div class="rows">' + row('Активная стратегия', oldVersion) + row('Результат', 'Настройки возвращены из копии') + '</div>' +
+      actions(button('На главную','home','primary')));
+    return;
+  }
+  screen.innerHTML = card('Автопроверка · 18:55','Роутер получил ответ','Если видео открывается, никаких действий не требуется.',
+    '<div class="rows">' + row('Проверка роутера',pill('Пройдена')) +
+    row('Видео на iPhone',tested ? pill('Работает') : pill('Не проверено',true)) + '</div>' +
+    actions(button('Проверить · ~1 мин','check','primary'),button('Проблема только на iPhone','quick','text')) +
+    details('Цифры последней автопроверки','Сайт 100%, видеосерверы 51%. Проверка заняла 64 с. Это результаты замера с роутера.'));
+}
+function updateTime() {
+  if (!job) return;
+  $('#meter').value = job.elapsed;
+  const left = job.seconds - job.elapsed;
+  $('#time').textContent = left < 60 ? 'Осталось примерно ' + left + ' с' : 'Осталось примерно ' + Math.ceil(left/60) + ' мин';
+}
+function clearJob() {
+  clearInterval(interval);
+  interval = null;
+  job = null;
+}
+function move(key, focus = false) {
+  clearJob();
+  scenario = key;
+  route = key === 'search' ? 'search' : ['better','stale'].includes(key) ? 'compare' : 'home';
+  if (key === 'better') review = 'better';
+  if (key === 'stale') review = 'stale';
+  if (key === 'applied' || key === 'restored') { review = 'none'; tested = false; }
+  render();
+  if (focus) $('#state-title').focus({preventScroll:true});
+}
+function selectScenario(key) {
+  if (key === 'running') startJob('check', true);
+  else {
+    if (key === 'better' || key === 'stale') iphone = true;
+    move(key, true);
+  }
+}
+function startJob(kind, preview = false) {
+  clearJob();
+  const jobs = {
+    check: ['Проверяем роутер','Соединения измеряются, стратегия остаётся активной.',65,'ready'],
+    compare: ['Сравниваем стратегии','YouTube и Discord могут временно прерваться.',240,'better'],
+    search: ['Идёт полный подбор','Текущая стратегия сохранена. Страницу можно закрыть.',1380,'better'],
+    apply: ['Включаем вариант','Сохраняем прежние настройки и проверяем новый вариант.',150,'applied'],
+    undo: ['Восстанавливаем прежнюю','Возвращаем сохранённую конфигурацию.',40,'restored']
+  };
+  const [title, blurb, seconds, next] = jobs[kind];
+  scenario = 'running';
+  if (kind === 'check') route = 'home';
+  job = {kind, title, blurb, seconds, next, elapsed: preview ? 12 : 0};
+  render();
+  $('#state-title').focus({preventScroll:true});
+  interval = setInterval(() => {
+    job.elapsed = Math.min(job.seconds, job.elapsed + Math.ceil(job.seconds/8));
+    if (job.elapsed === job.seconds) move(job.next, true);
+    else updateTime();
+  }, 820);
+}
+function ask(title, text, label, fn) {
+  focusBack = document.activeElement;
+  $('#confirm-title').textContent = title;
+  $('#confirm-copy').textContent = text;
+  $('#confirm-button').textContent = label;
+  acceptAction = fn;
+  modal.returnValue = '';
+  modal.showModal();
+}
+modal.addEventListener('close', () => {
+  if (modal.returnValue === 'accept' && acceptAction) acceptAction();
+  else if (focusBack?.isConnected) focusBack.focus();
+  acceptAction = null;
+  focusBack = null;
+});
+const compareConfirm = (forPhone) => ask(
+  forPhone ? 'Сравнить вариант для iPhone?' : 'Сравнить стратегии ещё раз?',
+  (forPhone ? 'Подготовим вариант из текущей стратегии. ' : '') +
+    'Сравнение займёт около 4 минут. YouTube и Discord могут временно прерваться.',
+  'Начать сравнение', () => { if (forPhone) iphone = true; startJob('compare'); });
+const operations = {
+  home: () => move('ready',true), phone: () => move('phone',true), 'open-search': () => move('search',true),
+  check: () => startJob('check'), quick: () => compareConfirm(true), compare: () => compareConfirm(false),
+  search: () => ask('Начать полный подбор?','Подбор займёт 20–25 минут. YouTube и Discord могут временно прерваться.',
+    'Начать подбор',() => startJob('search')),
+  apply: () => ask('Включить новую стратегию?','Прежняя стратегия сохраняется для отката. После включения проверьте видео на iPhone.',
+    'Включить',() => startJob('apply')),
+  undo: () => ask('Вернуть прежнюю стратегию?','Роутер восстановит сохранённые настройки.',
+    'Вернуть прежнюю',() => startJob('undo')),
+  tested: () => { tested = true; render(); $('#state-title').focus({preventScroll:true}); },
+  stop: () => move(job?.kind === 'search' ? 'search' : 'phone',true)
+};
+document.addEventListener('click', event => {
+  const target = event.target.closest('button');
+  if (!target) return;
+  if (target.dataset.scenario) selectScenario(target.dataset.scenario);
+  if (target.dataset.action) operations[target.dataset.action]();
+  if (target.dataset.nav) { route = target.dataset.nav; render(); $('#state-title').focus({preventScroll:true}); }
+});
+document.addEventListener('change', event => {
+  if (event.target.id === 'search-iphone') iphone = event.target.checked;
+});
+const demoParams = new URLSearchParams(location.search);
+const themeButton = $('#theme');
+const themeKey = 'ytbest.preview.theme';
+function setTheme(value) {
+  const dark = value === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  themeButton.textContent = dark ? 'Светлая тема' : 'Тёмная тема';
+}
+let savedTheme;
+try { savedTheme = localStorage.getItem(themeKey); } catch {}
+const previewTheme = demoParams.get('theme');
+setTheme(['light', 'dark'].includes(previewTheme) ? previewTheme : savedTheme);
+themeButton.addEventListener('click', () => {
+  const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  setTheme(theme);
+  try { localStorage.setItem(themeKey, theme); } catch {}
+});
+const initial = demoParams.get('state');
+if (Object.hasOwn(scenarios, initial)) selectScenario(initial);
+else render();
+</script>
+</body>
+</html>

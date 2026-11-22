@@ -10,7 +10,7 @@ mkdir -p "$BASE"
 printf '%s\n' 'config strategy youtube' > "$CONF"
 printf '%s\n' '--lua-desync=multidisorder:pos=midsld' > "$BASE/last_block.txt"
 file_sig() { [ -f "$1" ] && sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
-eval "$(sed -n '/^candidate_apply_allowed() {/,/^}/p' "$SCRIPT")"
+eval "$(sed -n '/^iphone_candidate() {/,/^}/p; /^candidate_apply_allowed() {/,/^}/p' "$SCRIPT")"
 sign_state() {
 	{
 		echo "CONF_SIG=$(file_sig "$CONF")"

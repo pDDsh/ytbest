@@ -30,7 +30,8 @@ list)
 	"current": {},
 	"report_partial": {},
 	"check_start": { "attempts": 20, "save": 0 },
-	"fix_start": { "sniff": 1 },
+	"fix_start": { "sniff": 1, "iphone": 0 },
+	"iphone_prepare": {},
 	"blocktest_start": { "which": "last" },
 	"apply_start": { "which": "last" },
 	"undo_start": { "backup": "", "force": 0 },
@@ -51,7 +52,14 @@ call)
 	case "$2" in
 	status)
 		S=$("$YT" status --json 2>/dev/null)
-		case "$S" in '{'*'}') echo "$S" ;; *) reply 0 "ytbest status --json не ответил" ;; esac
+		case "$S" in
+			'{'*'}')
+				CFG_MTIME=$(date -r "${YTB_CONF:-/etc/config/zapret2}" +%s 2>/dev/null)
+				case "$CFG_MTIME" in ''|*[!0-9]*) CFG_MTIME=0 ;; esac
+				printf '%s,"config_epoch":%s}\n' "${S%?}" "$CFG_MTIME"
+				;;
+			*) reply 0 "ytbest status --json не ответил" ;;
+		esac
 		;;
 	backups)
 		TB=/tmp/ytbest/rpc.backups.$$; mkdir -p /tmp/ytbest
@@ -90,8 +98,14 @@ call)
 		case "$SV" in 1|true) run_job check -b -n "$A" --save ;; 0|false|'') run_job check -b -n "$A" ;; *) reply 0 "save: 0 или 1" ;; esac
 		;;
 	fix_start)
-		json_get_var SN sniff
-		case "$SN" in 1|true|'') run_job fix -b ;; 0|false) run_job fix -b -s ;; *) reply 0 "sniff: 0 или 1" ;; esac
+		json_get_var SN sniff; json_get_var IPHONE iphone
+		set -- fix -b
+		case "$SN" in 1|true|'') ;; 0|false) set -- "$@" -s ;; *) reply 0 "sniff: 0 или 1"; exit 0 ;; esac
+		case "$IPHONE" in 1|true) set -- "$@" --iphone ;; 0|false|'') ;; *) reply 0 "iphone: 0 или 1"; exit 0 ;; esac
+		run_job "$@"
+		;;
+	iphone_prepare)
+		if OUT=$("$YT" iphone 2>&1); then reply 1 "$OUT"; else reply 0 "$OUT"; fi
 		;;
 	blocktest_start)
 		json_get_var W which

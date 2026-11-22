@@ -55,7 +55,7 @@ sleep 0.3
 O=$(run apply -y -n "$YTB_T/block.txt"); echo "$O" | grep -q 'ytbest уже занят (fix' && cmp -s "$YTB_T/zapret2" "$YTB_T/zapret2.orig" && ok "lock: apply refused while fix holds lock" || bad "lock: busy" "$O"
 O=$(run undo); echo "$O" | grep -q 'уже занят' && ok "lock: undo refused while busy" || bad "lock: undo busy" "$O"
 kill $HP 2>/dev/null; wait $HP 2>/dev/null
-O=$(run apply -y -n "$YTB_T/block.txt"); echo "$O" | grep -q "Готово: работает блок 'ytbest'" && [ ! -d "$YTB_RUN/lock.d" ] && ok "lock: stale lock taken over and released" || bad "lock: stale" "$O"
+O=$(run apply -y -n "$YTB_T/block.txt"); echo "$O" | grep -q "Готово: работает блок 'ytbest_" && [ ! -d "$YTB_RUN/lock.d" ] && ok "lock: stale lock taken over and released" || bad "lock: stale" "$O"
 # pid reused by a non-ytbest process -> stale
 mkdir -p "$YTB_RUN/lock.d"; sleep 30 & HP=$!; echo $HP > "$YTB_RUN/lock.d/pid"; echo fix > "$YTB_RUN/lock.d/what"
 O=$(run undo); echo "$O" | grep -q 'Откатил' && ok "lock: foreign pid treated as stale" || bad "lock: foreign pid" "$O"
@@ -132,7 +132,7 @@ reset
 run apply -y -n "$YTB_T/block.txt" >/dev/null
 O=$(run blocktest -r 4); wait_done
 R=$(run report blk)
-echo "$R" | grep -q 'ПРИНЯЛ' && echo "$R" | grep -q 'текущий (ytbest)' && pgrep -x nfqws2 >/dev/null && ok "blocktest: runs, reports acceptance, zapret2 back" || bad "blocktest" "$O
+echo "$R" | grep -q 'ПРИНЯЛ' && echo "$R" | grep -q 'текущий (ytbest_' && pgrep -x nfqws2 >/dev/null && ok "blocktest: runs, reports acceptance, zapret2 back" || bad "blocktest" "$O
 $R"
 O=$(run blocktest -r 99); echo "$O" | grep -q '4..12' && ok "blocktest: -r validated" || bad "blocktest -r" "$O"
 
