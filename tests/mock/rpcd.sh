@@ -17,16 +17,24 @@ wait_done() { i=0; while [ $i -lt 120 ]; do grep -q '^state=\(done\|stopped\|fai
 pkill -f '[y]tbest.sh _' 2>/dev/null
 cp "$YTB_T/zapret2.orig" "$YTB_T/zapret2"; rm -rf "$YTB_RUN"/status "$YTB_RUN"/lock.d "$YTB_BASE"/backup "$YTB_BASE"/apply.* "$YTB_BASE"/check.*
 cp "$YTB_T/block.txt" "$YTB_BASE/last_block.txt"   # self-contained: do not rely on state left by other suites
+rm -f "$YTB_BASE"/last_blocktest.*
 printf 'rr1---sn-soft1.googlevideo.com\nrr1---sn-ixh7yn7e.googlevideo.com\n' > "$YTB_BASE/nodes.txt"
 pgrep -x nfqws2 >/dev/null || "$YTB_INIT" start; sleep 0.5
 
 busybox sh "$PL" list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if "check_start" in d and "status" in d else 1)' && ok "list: valid JSON" || bad "list"
-O=$(call status); [ "$(printf "%s\n" "$O" | J version)" = 1.4.1 ] && ok "status: passthrough JSON" || bad "status" "$O"
+O=$(call status); [ "$(printf "%s\n" "$O" | J version)" = "$(sed -n 's/^VER=//p' "$S" | head -1)" ] && ok "status: passthrough JSON" || bad "status" "$O"
+[ "$(printf "%s\n" "$O" | J apply_allowed)" = False ] && ok "status: untested candidate cannot be applied" || bad "apply_allowed before comparison" "$O"
 O=$(call check_start '{"attempts":7,"save":0}'); [ "$(printf "%s\n" "$O" | J ok)" = False ] && ok "check_start: attempts validated" || bad "check attempts" "$O"
 O=$(call check_start '{"attempts":10,"save":"1;id"}'); [ "$(printf "%s\n" "$O" | J ok)" = False ] && ok "check_start: save validated" || bad "check save" "$O"
 O=$(call check_start '{"attempts":10,"save":1}'); [ "$(printf "%s\n" "$O" | J ok)" = True ] && ok "check_start: started" || bad "check start" "$O"
 wait_done; [ -s "$YTB_BASE/check.base" ] && ok "check_start: baseline saved in background" || bad "check bg" "$(cat "$YTB_RUN/run.log")"
 O=$(call blocktest_start '{"which":"x; reboot"}'); [ "$(printf "%s\n" "$O" | J ok)" = False ] && ok "blocktest_start: which validated" || bad "blocktest which" "$O"
+# Seed the result of a successful comparison for the RPC apply fixture.
+printf '%s\n' 'blockcheck2 ПРИНЯЛ' 'Новый блок лучше текущего' > "$YTB_BASE/last_blocktest.txt"
+sig() { sha256sum "$1" | cut -d' ' -f1; }
+printf 'CONF_SIG=%s\nBLOCK_SIG=%s\nREPORT_SIG=%s\n' \
+	"$(sig "$YTB_T/zapret2")" "$(sig "$YTB_BASE/last_block.txt")" "$(sig "$YTB_BASE/last_blocktest.txt")" > "$YTB_BASE/last_blocktest.state"
+O=$(call status); [ "$(printf "%s\n" "$O" | J apply_allowed)" = True ] && ok "status: verified candidate can be applied" || bad "apply_allowed after comparison" "$O"
 O=$(call apply_start '{"which":"last"}'); printf "%s\n" "$O" | J msg | grep -q 'Запущено фоном' && wait_done && grep -q "config strategy 'ytbest'" "$YTB_T/zapret2" && ok "apply_start: applied (last_block.txt)" || bad "apply_start" "$O
 $(tail -5 "$YTB_RUN/run.log")"
 O=$(call backups); [ "$(printf "%s\n" "$O" | J backups.0.reason)" = apply ] && ok "backups: array with reason" || bad "backups" "$O"
