@@ -47,14 +47,28 @@ return view.extend({
 	ytbFetch: function() {
 		return Promise.all([yc.callStatus().catch(function() { return {}; }), yc.read('check.last'),
 			yc.read(yc.T + 'run.log'), yc.callCurrent().catch(function() { return {}; })])
-			.then(function(r) { return { st: r[0] || {}, last: r[1], log: r[2], current: (r[3] || {}).section }; });
+			.then(function(r) {
+				var current = r[3] || {};
+				return { st: r[0] || {}, last: r[1], log: r[2], current: current.section };
+			});
 	},
 
 	ytbDraw: function(d) {
 		var st = d.st || {}, self = this, log = d.log || '';
 		var active = st.running || st.first_running, busy = yc.busy(st), applied = !!st.apply_epoch;
-		var check = yc.parseCheck(st.apply_epoch > st.last_check_epoch || st.apply_conflict ? '' : d.last);
-		var state = checkState(check), step = yc.nextStep(st), phone = phoneResult(st);
+		var checkDone = !active && st.kind === 'check' && st.state === 'done';
+		var checkFailed = checkDone && st.rc > 0;
+		var checked = st.last_check_epoch || 0;
+		var outdated = !!checked && checked < Math.max(st.apply_epoch || 0, st.config_epoch || 0);
+		// Manual edits invalidate an older measurement, but a new check measures the edited settings.
+		var check = yc.parseCheck(outdated ? '' : d.last);
+		var state = checkState(check), step = yc.nextStep(st, !outdated), phone = phoneResult(st);
+		if (outdated)
+			state = [_('Настройки изменились после проверки'), _('Запустите проверку действующей стратегии.'), _('Замер устарел'), 'ytb-unk'];
+		if (checkFailed)
+			state = [_('Проверка не завершилась'), _('Причина указана в журнале задачи.'), _('Ошибка проверки'), 'ytb-bad'];
+		else if (checkDone && !outdated && !check.verdict)
+			state = [_('Проверка завершилась без итога'), _('Откройте журнал или повторите проверку.'), _('Нет итога'), 'ytb-unk'];
 		var hasProblem = phone === 'problem', allOk = phone === 'ok';
 		var pending = step && (step.kind === 'apply' || step.kind === 'blocktest');
 		var appliedNow = !active && !pending && !st.apply_conflict && st.kind === 'apply' &&
@@ -64,7 +78,8 @@ return view.extend({
 		var applyFailed = !active && !reverted && st.kind === 'apply' &&
 			(st.state === 'failed' || st.state === 'stopped' || (st.state === 'done' && st.rc > 0));
 		var needsPhone = appliedNow && !phone;
-		if (reverted || applyFailed) step = { kind: 'check' };
+		if (reverted || applyFailed || checkFailed || (checkDone && !outdated && !check.verdict))
+			step = { kind: 'check' };
 		var activeSection = d.current || (!st.apply_conflict && st.apply_section);
 		var title = state[0], note = state[1], label = check.when ? _('Автопроверка · %s').format(check.when) : '';
 		var actions = [], extras = [];
@@ -112,7 +127,11 @@ return view.extend({
 				st.phase === 'sniff' ? _('Включите YouTube в Wi-Fi этого роутера. Осталось %d:%02d.').format(Math.floor(left / 60), left % 60) :
 				_('Этап: %s · прошло %d мин.').format(st.phase_text || title, st.elapsed_min || 0);
 			if (st.zapret_stopped_by_ytbest) extras.push(E('p', { 'class': 'ytb-notice' }, _('YouTube и Discord могут быть недоступны до завершения задачи.')));
-			if (st.total > 0) extras.push(E('progress', { 'class': 'ytb-home-progress', max: 100, value: st.percent, 'aria-label': _('Ход задачи') }));
+			if (st.kind === 'check' || st.total > 0) {
+				var progress = { 'class': 'ytb-home-progress', max: 100, 'aria-label': _('Ход задачи') };
+				if (st.total > 0) progress.value = st.percent;
+				extras.push(E('progress', progress));
+			}
 			if (['fix', 'start', 'blocktest', 'nodes'].indexOf(st.kind) >= 0 || st.first_running)
 				actions.push(E('button', { type: 'button', 'class': 'btn cbi-button-negative', click: ui.createHandlerFn(self, function() { return yc.act(yc.callStop(), self, true); }) }, _('Остановить и вернуть Zapret2')));
 			extras.push(E('details', { 'data-ytb-disclosure': 'live-job' }, [
@@ -146,7 +165,7 @@ return view.extend({
 			} else if (appliedNow) {
 				title = _('Новая стратегия включена');
 				note = _('Продолжайте пользоваться видео на iPhone.');
-			} else if (step && (pending || step.kind === 'fix')) {
+			} else if (!checkDone && step && (pending || step.kind === 'fix')) {
 				title = step.title;
 				note = step.text;
 			}
@@ -161,7 +180,8 @@ return view.extend({
 		if (!active) {
 			if (activeSection)
 				extras.push(E('p', { 'class': 'ytb-status-time' }, _('Активная стратегия: %s').format(activeSection)));
-			if (st.kind === 'check' && st.state === 'done' && st.rc === 0 && st.check_elapsed_sec >= 0)
+			if (checkDone && (checkFailed || !check.verdict) && !outdated) extras.push(yc.lastJob(st, log));
+			if (checkDone && st.rc === 0 && !outdated && st.check_elapsed_sec >= 0)
 				extras.push(E('p', { 'class': 'ytb-status-time' }, _('Автопроверка заняла %d с.').format(st.check_elapsed_sec)));
 			if (!busy && st.zapret_running && check.verdict === 'changed' && step && step.kind === 'check')
 				extras.push(button(_('Обновить список видеосерверов'), 'ytb-quiet', function() { return yc.runStep({ kind: 'nodes' }, self); }));
@@ -178,6 +198,8 @@ return view.extend({
 
 		var rows = active ? '' : E('dl', { 'class': 'ytb-home-rows' }, [
 			statusRow(_('Проверка роутера'), yc.pill(state[3], state[2])),
+			checkDone && !checkFailed && check.verdict ? statusRow(_('Результат замера'),
+				_('Сайт %s · видеосерверы %s').format(check.site < 0 ? '—' : check.site + '%', check.nodes < 0 ? '—' : check.nodes + '%')) : '',
 			statusRow(_('Видео на iPhone'), yc.pill(allOk ? 'ytb-ok' : hasProblem ? 'ytb-bad' : 'ytb-unk',
 				allOk ? _('Работает') : hasProblem ? _('Есть проблема') : _('Не проверено')))
 		]);

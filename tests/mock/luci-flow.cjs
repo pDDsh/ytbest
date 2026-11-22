@@ -93,7 +93,7 @@ assert.equal(rejected.children[3].children[1].children, 'Вернул. Новы�
 console.log('4 apply feedback scenarios passed');
 
 const homeSource = join(__dirname, '../../openwrt/luci-app-ytbest/htdocs/luci-static/resources/view/ytbest/home.js');
-const home = vm.runInNewContext('String.prototype.format = function (value) { return this.replace(/%[sd]/, value); };\n' +
+const home = vm.runInNewContext('String.prototype.format = function (...args) { let i = 0; return this.replace(/%[sd]/g, () => args[i++]); };\n' +
 	'(function () {' + readFileSync(homeSource, 'utf8') + '})()', {
 	view: { extend: value => value },
 	yc: { ...common, mobileNav: () => '', themeButton: () => '' },
@@ -132,13 +132,32 @@ assert.ok(iphoneResult.some(node => node.children === 'Есть проблема
 assert.ok(iphoneResult.some(node => node.children === 'Вернуть прежние настройки'));
 assert.ok(iphoneResult.some(node => node.children === 'Активная стратегия: ytbest_20261122_172039'));
 assert.equal(iphoneResult.some(node => node.tag === 'select'), false);
-const edited = elements(home.ytbDraw({ st: { ...status, apply_epoch: 12, apply_conflict: true }, last: audit }));
+const edited = elements(home.ytbDraw({ st: { ...status, apply_epoch: 12, apply_conflict: true, config_epoch: 18 }, last: audit }));
 assert.ok(edited.some(node => node.tag === 'button' && node.children === 'Проблема только на iPhone' && !node.attributes.disabled));
 assert.equal(byClass(edited, 'ytb-measurements'), undefined);
+assert.ok(edited.some(node => node.children === 'Настройки изменились после проверки'));
+const freshEdited = { ...status, apply_epoch: 12, config_epoch: 18, apply_conflict: true,
+	kind: 'check', rc: 0, last_check_epoch: 20, check_elapsed_sec: 75 };
+const afterCheck = elements(home.ytbDraw({ st: freshEdited, last: audit }));
+assert.ok(afterCheck.some(node => node.children === 'Роутер получил ответ'));
+assert.ok(afterCheck.some(node => node.children === 'Сайт 100% · видеосерверы 45%'));
+assert.ok(afterCheck.some(node => node.children === 'Автопроверка заняла 75 с.'));
+const failedCheck = elements(home.ytbDraw({ st: { ...freshEdited, rc: 1 }, last: audit, log: 'Ошибка запуска' }));
+assert.ok(failedCheck.some(node => node.children === 'Проверка не завершилась'));
+assert.ok(failedCheck.some(node => node.children === 'Ошибка запуска'));
+assert.equal(failedCheck.some(node => node.children === 'Результат замера'), false);
+const emptyCheck = elements(home.ytbDraw({ st: freshEdited, last: '' }));
+assert.ok(emptyCheck.some(node => node.children === 'Проверка завершилась без итога'));
+
 const checking = elements(home.ytbDraw({ st: { ...status, ...timing, running: true, kind: 'check' }, last: audit }));
 assert.ok(checking.some(node => typeof node.children === 'string' && node.children.includes('осталось примерно 35 с')));
 assert.equal(checking.filter(node => node.tag === 'button').length, 0);
 assert.equal(byClass(checking, 'ytb-measurements'), undefined);
+assert.equal(checking.find(node => node.tag === 'progress').attributes.value, undefined);
+const late = elements(home.ytbDraw({ st: { ...status, ...timing, now: 1073, running: true, kind: 'check' }, last: audit }));
+assert.ok(late.some(node => node.children === 'Прошло 73 с · проверка ещё идёт.'));
+assert.equal(late.find(node => node.tag === 'progress').attributes.value, undefined);
+
 const finished = elements(home.ytbDraw({ st: { ...status, kind: 'check', rc: 0, check_elapsed_sec: 68 }, last: audit }));
 assert.ok(finished.some(node => node.children === 'Автопроверка заняла 68 с.'));
 const restored = elements(home.ytbDraw({ st: { ...afterApply, rc: 1 }, log: 'Вернул. Новый блок не вставлен.', current: 'old' }));
@@ -146,7 +165,7 @@ assert.ok(restored.some(node => node.children === 'Прежняя стратег
 assert.ok(restored.some(node => node.children === 'Активная стратегия: old'));
 const searchActive = elements(home.ytbDraw({st: { ...status, running: true, kind: 'fix', zapret_stopped_by_ytbest: true }}));
 assert.equal(searchActive.filter(node => node.children === 'Остановить и вернуть Zapret2').length,1);
-console.log('24 homepage layout assertions passed');
+console.log('35 homepage layout and check result assertions passed');
 
 const searchSource = join(__dirname, '../../openwrt/luci-app-ytbest/htdocs/luci-static/resources/view/ytbest/search.js');
 const search = vm.runInNewContext('String.prototype.format = function (...a) { let i=0; return this.replace(/%s/g, () => a[i++]); };' +

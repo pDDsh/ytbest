@@ -52,7 +52,14 @@ call)
 	case "$2" in
 	status)
 		S=$("$YT" status --json 2>/dev/null)
-		case "$S" in '{'*'}') echo "$S" ;; *) reply 0 "ytbest status --json не ответил" ;; esac
+		case "$S" in
+			'{'*'}')
+				CFG_MTIME=$(date -r "${YTB_CONF:-/etc/config/zapret2}" +%s 2>/dev/null)
+				case "$CFG_MTIME" in ''|*[!0-9]*) CFG_MTIME=0 ;; esac
+				printf '%s,"config_epoch":%s}\n' "${S%?}" "$CFG_MTIME"
+				;;
+			*) reply 0 "ytbest status --json не ответил" ;;
+		esac
 		;;
 	backups)
 		TB=/tmp/ytbest/rpc.backups.$$; mkdir -p /tmp/ytbest

@@ -82,7 +82,7 @@ var CSS = [
 	'.ytb-home-extra>.ytb-quiet{margin:4px 8px 4px 0}',
 	'.ytb-home-body .ytb-status-time,.ytb-secondary-actions a{color:var(--ytb-muted-ink)}',
 	'.ytb-notice{background:var(--ytb-notice);color:var(--ytb-notice-ink);border-radius:9px;padding:8px 12px}',
-	'.ytb-home-progress{width:100%;accent-color:var(--ytb-accent)}',
+	'.ytb-home-progress{display:block;width:100%;height:12px;margin:6px 0 12px;accent-color:var(--ytb-accent)}',
 	'[data-ytb-theme=dark] .ytb-shell .ytb-ok{background:#20423b;color:#a3e9cf}[data-ytb-theme=dark] .ytb-shell .ytb-unk{background:#29394f;color:#d0dcf0}',
 	'[data-ytb-theme=dark] .ytb-shell .ytb-weak{background:#48391f;color:#ffdb9c}[data-ytb-theme=dark] .ytb-shell .ytb-bad{background:#4a252a;color:#ffc4c4}',
 	'.ytb-shell h2,.ytb-shell h3,.ytb-shell h4{color:inherit;line-height:1.25}',
@@ -368,11 +368,11 @@ var Common = baseclass.extend({
 	},
 
 	/* Единственный следующий шаг. Пригодность варианта определяет сервер. */
-	nextStep: function(st) {
+	nextStep: function(st, currentCheck) {
 		if (!st || st.running || st.first_running || st.state === undefined) return null;
 		var checked = st.last_check_epoch || 0, applied = st.apply_epoch || 0;
 		var block = st.block_epoch || 0, report = st.report_epoch || 0, compared = st.blocktest_epoch || 0;
-		var verdict = checked >= applied ? st.last_check_verdict : '';
+		var verdict = currentCheck !== false && checked >= applied ? st.last_check_verdict : '';
 		var pending = block > applied && block >= checked && block >= report;
 		var check = { kind: 'check', title: _('Проверка текущей стратегии'), text: _('Около минуты. Роутер ничего не меняет.'), label: _('Проверить текущую стратегию') };
 
