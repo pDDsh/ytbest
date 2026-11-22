@@ -16,7 +16,9 @@
 # Кандидаты: /root/ytbest/candidates.txt (одна стратегия на строку, # — комментарий).
 # Итог: /root/ytbest/last_report.txt и /root/ytbest/last_block.txt (переживают перезагрузку).
 
-VER=1.4.1
+VER=1.4.2
+HELPER_VER=1.4.1
+HELPER_RELEASE=$HELPER_VER
 SELF=$(readlink -f "$0" 2>/dev/null); [ -n "$SELF" ] || SELF=$0
 # 1.4: из пакета (.ipk/.apk) скрипт лежит в /usr/bin/ytbest, помощники — в /usr/libexec/ytbest,
 # списки по умолчанию — в /usr/share/ytbest, данные — в /etc/ytbest. Ручная установка 1.3
@@ -1225,6 +1227,22 @@ ask_yes() {
 	return 1
 }
 
+candidate_apply_allowed() {
+	# Результат «последний подбор» разрешён, только если проверен против текущего конфига,
+	# относится к нынешнему файлу кандидата, принят blockcheck2 и обошёл текущий вариант.
+	[ "$1" = "$BASE/last_block.txt" ] || return 0
+	local cur_conf_sig cur_block_sig test_conf_sig test_block_sig test_report_sig
+	cur_conf_sig=$(file_sig "$CONF")
+	cur_block_sig=$(file_sig "$1")
+	test_conf_sig=$(sed -n 's/^CONF_SIG=//p' "$BASE/last_blocktest.state" 2>/dev/null | head -1)
+	test_block_sig=$(sed -n 's/^BLOCK_SIG=//p' "$BASE/last_blocktest.state" 2>/dev/null | head -1)
+	test_report_sig=$(sed -n 's/^REPORT_SIG=//p' "$BASE/last_blocktest.state" 2>/dev/null | head -1)
+	[ -n "$test_conf_sig" ] && [ "$cur_conf_sig" = "$test_conf_sig" ] &&
+		[ -n "$test_block_sig" ] && [ "$cur_block_sig" = "$test_block_sig" ] &&
+		[ -n "$test_report_sig" ] && [ "$(file_sig "$BASE/last_blocktest.txt")" = "$test_report_sig" ] &&
+		grep -q 'blockcheck2 ПРИНЯЛ' "$BASE/last_blocktest.txt" 2>/dev/null && grep -q '^Новый блок лучше' "$BASE/last_blocktest.txt" 2>/dev/null
+}
+
 restart_zapret() {
 	"$ZINIT" restart >/dev/null 2>&1
 	i=0
@@ -1244,6 +1262,10 @@ do_apply() {
 	done
 	[ -f "$CONF" ] || { echo "Нет $CONF"; return 1; }
 	E=$(valid_block "$BF") || { echo "Блок не годится: $E"; return 1; }
+	if ! candidate_apply_allowed "$BF"; then
+		echo "Новый вариант не прошёл свежую проверку против текущих настроек. Проверьте его заново в LuCI → Подробности → Вариант и откат."
+		return 1
+	fi
 	if W=$(busy_other); then echo "Сейчас нельзя: $W."; return 1; fi
 	tr -d '\r' < "$BF" | grep -v '^[[:space:]]*$' > "$RUN/apply.block"
 	conf_awk list > "$RUN/apply.list" 2>/dev/null
@@ -1268,6 +1290,10 @@ do_apply() {
 		else
 			echo "  замер ДО не получился ($PRE) — продолжу без сравнения до/после."; PRE=""
 		fi
+	fi
+	if ! candidate_apply_allowed "$BF"; then
+		echo "Настройки или вариант изменились во время подготовки. Повторите проверку варианта."
+		return 1
 	fi
 	BK=$(backup_now apply) || { echo "Не удалось сделать копию — ничего не меняю."; return 1; }
 	conf_awk write > "$RUN/zapret2.new" 2> "$RUN/apply.err" || { echo "Ошибка сборки конфига: $(head -2 "$RUN/apply.err")"; return 1; }
@@ -1437,6 +1463,7 @@ busy_code() {
 	echo ""
 }
 mtime() { [ -f "$1" ] && date -r "$1" +%s 2>/dev/null || echo 0; }
+file_sig() { [ -f "$1" ] && sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
 jesc() { printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 status_json() {
 	st_parse || state=none
@@ -1466,6 +1493,7 @@ status_json() {
 	fi
 	AW=""; AE=0; AC=0
 	[ -s "$BASE/apply.state" ] && { AW=$(state_get WHEN | tr -cd '0-9.: '); AE=$(mtime "$BASE/apply.state"); [ -f "$BASE/apply.after" ] && ! cmp -s "$BASE/apply.after" "$CONF" && AC=1; }
+	APOK=0; candidate_apply_allowed "$BASE/last_block.txt" && APOK=1
 	FREE=$(df -k /overlay 2>/dev/null | awk 'NR == 2 { print $4 }'); case "$FREE" in ''|*[!0-9]*) FREE=-1 ;; esac
 	NB=$(do_backups | wc -l)
 	printf '{"version":"%s","pkg":%s,"state":"%s","kind":"%s","phase":"%s","phase_text":"%s","cnt":%d,"total":%d,"percent":%d,"node":"%s",' \
@@ -1476,8 +1504,8 @@ status_json() {
 		"$([ $ZR = 1 ] && echo true || echo false)" "$([ $ZS = 1 ] && echo true || echo false)" "$BO" "$([ $PA = 1 ] && echo true || echo false)" "$(jesc "$PW")" "$PL" "$([ -s "$BASE/partial_block.txt" ] && echo true || echo false)"
 	printf '"watchdog":%s,"schedule":%s,"has_base":%s,"base_when":"%s","last_check_when":"%s","last_check_epoch":%d,"last_check_site":%d,"last_check_nodes":%d,"last_check_verdict":"%s",' \
 		"$([ $WD = 1 ] && echo true || echo false)" "$([ $SC = 1 ] && echo true || echo false)" "$([ $HB = 1 ] && echo true || echo false)" "$(jesc "$BW")" "$(jesc "$LW")" "$(mtime "$BASE/check.last")" "$LS" "$LN" "$(jesc "$LV")"
-	printf '"report_epoch":%d,"block_epoch":%d,"blocktest_epoch":%d,"blocktest_accepted":%s,"blocktest_verdict":"%s","apply_when":"%s","apply_epoch":%d,"apply_conflict":%s,"backups":%d,"free_kb":%d' \
-		"$(mtime "$BASE/last_report.txt")" "$(mtime "$BASE/last_block.txt")" "$(mtime "$BT")" "$(case "$BTA" in 1) echo true ;; 0) echo false ;; *) echo null ;; esac)" "$BTV" "$(jesc "$AW")" "$AE" "$([ $AC = 1 ] && echo true || echo false)" "$NB" "$FREE"
+	printf '"report_epoch":%d,"block_epoch":%d,"blocktest_epoch":%d,"blocktest_accepted":%s,"blocktest_verdict":"%s","apply_allowed":%s,"apply_when":"%s","apply_epoch":%d,"apply_conflict":%s,"backups":%d,"free_kb":%d' \
+		"$(mtime "$BASE/last_report.txt")" "$(mtime "$BASE/last_block.txt")" "$(mtime "$BT")" "$(case "$BTA" in 1) echo true ;; 0) echo false ;; *) echo null ;; esac)" "$BTV" "$([ $APOK = 1 ] && echo true || echo false)" "$(jesc "$AW")" "$AE" "$([ $AC = 1 ] && echo true || echo false)" "$NB" "$FREE"
 	# 1.4: первый запуск — шаг (0 не было, 1–2 идёт, 9 конец), итог run|ok|fail|stop, текст
 	FSTEP=$(first_get step); case "$FSTEP" in 1|2|9) ;; *) FSTEP=0 ;; esac
 	FRES=$(first_get result | tr -cd 'a-z')
@@ -1564,18 +1592,23 @@ do_blocktest() {
 	helper_ensure || return 1
 	[ -x "$UTLS" ] || { echo "Нет $UTLS"; return 1; }
 	[ -f "$AUTOLUA" ] || { echo "Нет $AUTOLUA — circular подключить нечем."; return 1; }
-	: > "$RUN/blk.new"
+	if W=$(busy_other); then echo "Сейчас нельзя: $W."; return 1; fi
+	take_lock blocktest || { busy_msg; return 1; }
+	trap 'release_lock' EXIT; trap 'exit 1' INT TERM HUP
+	: > "$RUN/blk.new" || return 1
 	if [ $ONLYCUR = 0 ]; then
 		if [ -s "$BF" ]; then
-			E=$(valid_block "$BF") || { echo "Блок не годится: $E"; return 1; }
-			tr -d '\r' < "$BF" | grep -v '^[[:space:]]*$' > "$RUN/blk.new"
+			cp "$BF" "$RUN/blk.new" || return 1
+			E=$(valid_block "$RUN/blk.new") || { echo "Блок не годится: $E"; return 1; }
 		else
 			echo "Нет файла блока $BF — проверю только текущий блок из конфига."
 		fi
 	fi
-	if W=$(busy_other); then echo "Сейчас нельзя: $W."; return 1; fi
-	take_lock blocktest || { busy_msg; return 1; }
-	trap 'release_lock' EXIT; trap 'exit 1' INT TERM HUP
+	# Свяжем результат проверки с точной версией настроек и кандидата.
+	{
+		echo "CONF_SIG=$(file_sig "$CONF")"
+		echo "BLOCK_SIG=$(file_sig "$RUN/blk.new")"
+	} > "$RUN/blk.test-state" || return 1
 	{ [ -s "$BASE/nodes.txt" ] && tr -d '\r' < "$BASE/nodes.txt" | grep -vE '^[[:space:]]*(#|$)'; } \
 		| grep -E '^[A-Za-z0-9.-]+$' | awk '{ sn = $0; sub(/^rr?[0-9]+---/, "", sn); if (!seen[sn]++) print }' | head -2 > "$RUN/blk.nodes"
 	ZWAS=0; pgrep nfqws2 >/dev/null 2>&1 && ZWAS=1
@@ -1609,7 +1642,15 @@ do_blkrun() {
 	{ echo "=== ytbest blocktest: блок целиком одной строкой ($(date '+%d.%m.%Y %H:%M')) ==="
 	  block_test "$RUN/blk.new" "$BR" "$@"; } > "$RUN/blk/report.tmp" 2>&1
 	restore_zapret
-	cp "$RUN/blk/report.tmp" "$BASE/last_blocktest.txt" 2>/dev/null
+	rm -f "$BASE/last_blocktest.state" || exit 1
+	if cp "$RUN/blk/report.tmp" "$BASE/last_blocktest.txt" && [ -s "$RUN/blk.new" ]; then
+		{
+			cat "$RUN/blk.test-state" &&
+				echo "REPORT_SIG=$(file_sig "$BASE/last_blocktest.txt")"
+		} > "$BASE/last_blocktest.state.tmp" &&
+			chmod 600 "$BASE/last_blocktest.state.tmp" &&
+			mv -f "$BASE/last_blocktest.state.tmp" "$BASE/last_blocktest.state"
+	fi
 	echo "state=done kind=blocktest" > "$STATUS"
 	echo "$(date '+%H:%M:%S') готово" >> "$RUN/run.log"
 }
@@ -1741,7 +1782,7 @@ helper_ensure() {
 		return 1
 	fi
 	[ "$TA" -ge "$H_NEED_TMP" ] || { echo "Помощник: в /tmp свободно $((TA / 1024)) МБ, нужно $((H_NEED_TMP / 1024)) МБ."; return 1; }
-	URL="${C_HURL:-https://github.com/pDDsh/ytbest/releases/download/v$VER}/ytbest-helper-$GA.gz"
+	URL="${C_HURL:-https://github.com/pDDsh/ytbest/releases/download/v$HELPER_RELEASE}/ytbest-helper-$GA.gz"
 	mkdir -p "$HRAM" && chmod 700 "$HRAM"
 	rm -f "$H" "$HRAM/.dl" "$HRAM/.dl.gz"
 	echo "Помощника нет на флеше — скачиваю в оперативную память (~2 МБ; свободно $((MA / 1024)) МБ): $URL"
@@ -1752,7 +1793,7 @@ helper_ensure() {
 		case "$HIP" in 198.1[89].*)
 			echo "  $HH ведёт на подменный адрес прокси (ZeroBlock/sing-box fake-IP): трафик самого роутера туда не проходит." ;;
 		esac
-		echo "  Скачайте на ПК ytbest-helper_${VER}-r1_<архитектура>.ipk со страницы https://github.com/pDDsh/ytbest/releases/tag/v$VER,"
+		echo "  Скачайте на ПК ytbest-helper_${HELPER_VER}-r1_<архитектура>.ipk со страницы https://github.com/pDDsh/ytbest/releases/tag/v$HELPER_RELEASE,"
 		echo "  перенесите на роутер (scp -O файл root@192.168.1.1:/tmp/) и поставьте: opkg install /tmp/ytbest-helper_*.ipk"
 		echo "  Либо укажите свой адрес: uci set ytbest.main.helper_url='https://…/каталог'; uci commit ytbest"
 		return 1

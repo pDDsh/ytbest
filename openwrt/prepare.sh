@@ -11,6 +11,7 @@
 set -e
 cd "$(dirname "$0")/.."
 VER=$(sed -n 's/^VER=//p' ytbest.sh | head -1)
+HELPER_VER=$(sed -n 's/^PKG_VERSION:=//p' openwrt/ytbest-helper/Makefile | head -1)
 ALL="arm64 arm mipsle amd64"
 HD=dist/helpers
 
@@ -25,17 +26,18 @@ build_helpers() {
 		esac
 		# -gcflags=all=-l (без встраивания функций): −0,4–0,6 МБ, скорость для проверок не важна
 		( cd src/helper && env CGO_ENABLED=0 GOOS=linux GOARCH="$A" $EXTRA \
-			go build -trimpath -gcflags=all=-l -ldflags "-s -w -X main.version=$VER" -o "../../$HD/ytbest-helper-$A" ./cmd/ytbest-helper )
+			go build -trimpath -gcflags=all=-l -ldflags "-s -w -X main.version=$HELPER_VER" -o "../../$HD/ytbest-helper-$A" ./cmd/ytbest-helper )
 		gzip -9 -n -c "$HD/ytbest-helper-$A" > "$HD/ytbest-helper-$A.gz"
 		( cd "$HD" && sha256sum "ytbest-helper-$A" ) >> "$HD/helpers.sha256"
-		echo "ytbest-helper $VER linux/$A: $(wc -c < "$HD/ytbest-helper-$A") байт, .gz $(wc -c < "$HD/ytbest-helper-$A.gz")"
+		echo "ytbest-helper $HELPER_VER linux/$A: $(wc -c < "$HD/ytbest-helper-$A") байт, .gz $(wc -c < "$HD/ytbest-helper-$A.gz")"
 	done
 }
 
 if [ "$1" = helpers ]; then build_helpers; exit 0; fi
 [ -s "$HD/helpers.sha256" ] || build_helpers
 
-cp ytbest.sh openwrt/ytbest/files/ytbest.sh
+# The SDK package ships checksums from this build, so fetch matching binaries from its release.
+sed "s/^HELPER_RELEASE=.*/HELPER_RELEASE=$VER/" ytbest.sh > openwrt/ytbest/files/ytbest.sh
 cp candidates.txt openwrt/ytbest/files/candidates.txt
 cp candidates.extra.txt openwrt/ytbest/files/candidates.extra.txt
 cp candidates.wide.txt openwrt/ytbest/files/candidates.wide.txt
