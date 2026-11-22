@@ -80,15 +80,15 @@ var CSS = [
 	'.ytb-home-head h2{margin:0 0 2px;font-size:clamp(25px,4vw,34px);letter-spacing:-.03em}',
 	'.ytb-status-heading{display:flex;gap:10px;align-items:center;margin-bottom:8px}',
 	'.ytb-status-heading h3{font-size:clamp(19px,3vw,25px);margin:0}',
+	'.ytb-next,.ytb-statuscard>.ytb-action-card{border-top:1px solid var(--ytb-line);margin-top:16px;padding-top:14px}',
+	'.ytb-statuscard>.ytb-action-card{border-width:1px 0 0;border-radius:0;padding:14px 0 0;margin-bottom:0;background:transparent}',
+	'.ytb-next .ytb-kicker{margin-bottom:5px}',
 	'.ytb-status-icon{display:grid;place-items:center;flex:0 0 32px;height:32px;border-radius:8px;font-size:19px;font-weight:700;line-height:1}',
 	'.ytb-status-score{display:flex;flex-wrap:wrap;gap:12px 28px;margin:14px 0 10px;padding-top:12px;border-top:1px solid var(--ytb-line)}',
 	'.ytb-status-score>div{display:flex;align-items:baseline;gap:8px}',
 	'.ytb-status-score dt{font-size:.9em;font-weight:400}',
 	'.ytb-status-score dd{font-size:1.25em;font-weight:700;margin:0;font-variant-numeric:tabular-nums}',
 	'.ytb-shell .ytb-status-time{margin:0;font-size:.85em}',
-	'.ytb-home-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}',
-	'.ytb-home-grid>:only-child{grid-column:1/-1}',
-	'.ytb-home-grid>.ytb-panel,.ytb-home-grid>.ytb-action-card{margin:0}',
 	'.ytb-action-card .ytb-kicker{margin-bottom:5px}',
 	'.ytb-primary{font-weight:700;padding:8px 14px}',
 	'.ytb-device-list{margin-top:9px}',
@@ -99,7 +99,7 @@ var CSS = [
 	'.ytb-pair{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}',
 	'.ytb-details>summary{font-size:1.05em}',
 	'.ytb-details-body{padding-top:10px}',
-	'@media(max-width:760px){.ytb-home-grid,.ytb-pair{grid-template-columns:minmax(0,1fr)}.ytb-device-row select,.ytb-home .btn{min-height:44px}.ytb-panel,.ytb-shell .ytb-action-card,.ytb-shell .ytb-details{padding:14px}.ytb-home-head{align-items:flex-start;flex-wrap:wrap}}'
+	'@media(max-width:760px){.ytb-pair{grid-template-columns:minmax(0,1fr)}.ytb-device-row select,.ytb-home .btn{min-height:44px}.ytb-panel,.ytb-shell .ytb-action-card,.ytb-shell .ytb-details{padding:14px}.ytb-home-head{align-items:flex-start;flex-wrap:wrap}}'
 ].join('\n');
 
 function injectCSS() {
@@ -313,26 +313,33 @@ var Common = baseclass.extend({
 			tabs.map(function(t) { return E('option', { value: t[0], selected: t[0] == cur ? '' : null }, t[1]); }));
 	},
 
-	/* вычисление «следующего шага» (дизайн 2.2) */
+	/* Единственный следующий шаг. Пригодность варианта определяет сервер. */
 	nextStep: function(st) {
 		if (!st || st.running || st.first_running || st.state === undefined) return null;
-		if (!st.has_base && !st.apply_epoch && !st.block_epoch && !st.first_step)
-			return { kind: 'first', title: _('Первый запуск: настроить с нуля'), text: _('ytbest сам подберёт и вставит блок для YouTube: сначала для сайта, потом под узлы видео. Работает, даже если YouTube сейчас не открывается совсем. ~40 мин, Zapret2 почти всё время выключен.'), label: _('Первый запуск · ~40 мин') };
-		var bad = [ 'bad', 'cut', 'site' ].indexOf(st.last_check_verdict) >= 0;
-		if (!st.has_base)
-			return { kind: 'check_save', title: _('Сохраните хороший результат'), text: _('Автопроверка идёт с профилем Chrome и не подтверждает работу на iPhone. Сохраните результат, когда видео нормально работает на ваших устройствах.'), label: _('Проверить сейчас · ~1 мин') };
-		if (bad && st.report_epoch < st.last_check_epoch)
-			return { kind: 'fix', title: _('Видео может тормозить'), text: _('Поиск новых настроек займёт около 20–25 минут. Во время поиска YouTube и Discord в доме будут недоступны.'), label: _('Найти новые настройки · ~25 мин') };
-		if (st.block_epoch > st.apply_epoch && st.block_epoch > st.blocktest_epoch)
-			return { kind: 'blocktest', title: _('Найден вариант настроек'), text: _('Сначала сравните его с текущими настройками. Проверка займёт около 4 минут.'), label: _('Проверить вариант · ~4 мин') };
-		if (st.blocktest_verdict == 'better' && st.blocktest_epoch > st.apply_epoch && st.block_epoch <= st.blocktest_epoch) {
-			if (!st.apply_allowed)
-				return { kind: 'blocktest', title: _('Результат устарел — проверьте заново'), text: _('Настройки или вариант изменились после проверки. Устаревший результат применять нельзя.'), label: _('Проверить вариант заново · ~4 мин') };
-			return { kind: 'apply', title: _('Новый вариант лучше по автопроверке'), text: _('Сравнение прошло на роутере с профилем Chrome. Работа на iPhone и других устройствах проверяется отдельно.'), label: _('Использовать новые настройки · ~1 мин') };
+		var checked = st.last_check_epoch || 0, applied = st.apply_epoch || 0;
+		var block = st.block_epoch || 0, report = st.report_epoch || 0, compared = st.blocktest_epoch || 0;
+		var verdict = checked >= applied ? st.last_check_verdict : '';
+		var pending = block > applied && block >= checked && block >= report;
+		var check = { kind: 'check', title: _('Проверка текущей стратегии'), text: _('Около минуты. Роутер ничего не меняет.'), label: _('Проверить текущую стратегию') };
+
+		if (pending) {
+			if (st.apply_allowed && st.blocktest_verdict === 'better' && compared >= block)
+				return { kind: 'apply', title: _('Новая стратегия показала результат лучше'), text: _('После применения отдельно проверьте видео на своих устройствах.'), label: _('Применить новую стратегию') };
+			if (compared >= block && [ 'same', 'worse' ].indexOf(st.blocktest_verdict) >= 0)
+				return { kind: 'check', title: _('Новый вариант не дал улучшения'), text: _('Текущая стратегия осталась в работе.'), label: _('Проверить текущую стратегию') };
+			if (compared >= block && st.blocktest_verdict === 'better')
+				return { kind: 'blocktest', title: _('Нужно подтвердить результат заново'), text: _('Подтверждение больше не действует. Повторите сравнение перед применением.'), label: _('Повторить сравнение') };
+			return { kind: 'blocktest', title: _('Новая стратегия найдена'), text: _('Сравнение займёт около 4 минут. В это время YouTube и Discord могут быть недоступны.'), label: _('Сравнить с текущей стратегией') };
 		}
-		if (st.apply_epoch && st.now - st.apply_epoch < 86400)
-			return { kind: 'goto_block', title: _('Проверьте видео на своих устройствах'), text: _('Автопроверка роутера не подтверждает работу на iPhone. Если стало хуже — верните прежние настройки.'), label: _('Открыть проверку устройств') };
-		return { kind: 'check', title: _('Автопроверка роутера'), text: _('Проверка использует профиль Chrome и не подтверждает работу на iPhone или телевизоре.'), label: _('Проверить сейчас · ~1 мин') };
+		if (report && report >= checked && report > applied && st.kind === 'fix' && st.state === 'done')
+			return { kind: 'check', title: _('Поиск не предложил новую стратегию'), text: _('Текущая стратегия осталась в работе.'), label: _('Проверить текущую стратегию') };
+		if ([ 'bad', 'cut', 'site' ].indexOf(verdict) >= 0)
+			return { kind: 'fix', title: _('Проверка выявила проблему'), text: _('Можно подобрать новую стратегию. Поиск занимает около 20–25 минут.'), label: _('Подобрать новую стратегию') };
+		if (verdict === 'changed' || verdict === 'weak' || verdict === 'incomplete' || verdict === 'nodata')
+			return { kind: 'check', title: _('Проверьте ещё раз'), text: verdict === 'weak' ? _('Небольшое ухудшение может быть случайным. Повторите замер примерно через 10 минут.') : _('Данных пока недостаточно для решения о замене стратегии.'), label: _('Проверить текущую стратегию') };
+		if (verdict === 'ok')
+			return { kind: 'check', title: st.has_base ? _('Поиск новой стратегии не нужен') : _('Проверка прошла'), text: st.has_base ? _('Если видео у вас работает, оставьте текущую стратегию.') : _('Роутер получил ответ. Сравнивать с прошлым пока не с чем.'), label: _('Проверить ещё раз') };
+		return check;
 	},
 
 	runStep: function(step, view) {
@@ -341,10 +348,10 @@ var Common = baseclass.extend({
 		case 'first': return self.startFirst(view);
 		case 'check_save': return self.act(callCheck(20, 1), view);
 		case 'check': return self.act(callCheck(20, 0), view);
+		case 'nodes': return self.confirm(_('Найти видеосерверы'), _('Сразу после запуска включите видео на компьютере или телефоне в сети роутера. Когда сбор завершится, повторите проверку.'), _('Начать сбор'), 'cbi-button-action', function() { self.act(callNodes(), view); });
 		case 'fix': return self.confirm(_('Найти новые настройки'), _('Поиск займёт около 20–25 минут. Во время поиска YouTube и Discord дома будут недоступны. Первые две минуты смотрите видео на компьютере или телефоне в сети этого роутера — так находятся видеосерверы.'), _('Начать поиск'), 'cbi-button-action', function() { self.act(callFix(1), view); });
 		case 'blocktest': return self.confirm(_('Проверить новый вариант'), _('Роутер сравнит новый вариант с текущими настройками. Проверка займёт около 4 минут; в это время YouTube и Discord дома будут недоступны.'), _('Проверить вариант'), 'cbi-button-action', function() { self.act(callBlocktest('last'), view); });
 		case 'apply': return self.confirm(_('Использовать новые настройки'), _('Перед изменением будет сохранена копия текущей конфигурации. Роутер проверит результат и вернёт прежние настройки, если станет заметно хуже. После применения отдельно проверьте видео на компьютере и телефоне.'), _('Использовать настройки'), 'cbi-button-action', function() { self.act(callApply('last'), view); });
-		case 'goto_block': location.href = L.url('admin/services/ytbest/details/block'); return Promise.resolve();
 		}
 	},
 

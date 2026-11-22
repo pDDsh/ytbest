@@ -43,6 +43,7 @@ jobs:
             node -e "new Function(require('fs').readFileSync('$f','utf8'))" || exit 1
           done
           for f in openwrt/luci-app-ytbest/root/usr/share/*/*/*.json; do python3 -m json.tool "$f" >/dev/null || exit 1; done
+          node tests/mock/luci-flow.cjs
       - name: Shell syntax
         run: |
           busybox sh -n ytbest.sh

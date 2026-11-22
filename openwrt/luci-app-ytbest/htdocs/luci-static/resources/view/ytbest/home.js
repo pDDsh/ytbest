@@ -24,7 +24,7 @@ return view.extend({
 	},
 
 	ytbDraw: function(d) {
-		var st=d.st||{}, self=this, check=yc.parseCheck(d.last), step=yc.nextStep(st), devices=st.apply_conflict?{}:deviceState(st.apply_epoch), names=[['pc',_('Компьютер')],['phone',_('iPhone или телефон')],['tv',_('Телевизор или другое')]];
+		var st=d.st||{}, self=this, check=yc.parseCheck(st.apply_epoch > st.last_check_epoch ? '' : d.last), step=yc.nextStep(st), devices=st.apply_conflict?{}:deviceState(st.apply_epoch), names=[['pc',_('Компьютер')],['phone',_('iPhone или телефон')],['tv',_('Телевизор или другое')]];
 		var checks=names.map(function(x){return devices[x[0]]||'';}), allOk=checks.every(function(x){return x==='ok';}), hasProblem=checks.some(function(x){return x==='problem';});
 		var statusClass='ytb-unk', statusIcon='•', statusText=_('Роутер ещё не проверялся'), statusDetail=_('Запустите автопроверку, когда видео работает нормально на ваших устройствах.');
 		if (st.running || st.first_running) { statusClass='ytb-weak'; statusIcon='…'; statusText=_('Идёт задача ytbest'); statusDetail=st.phase_text||_('Состояние обновляется автоматически.'); }
@@ -37,6 +37,7 @@ return view.extend({
 		var active = st.running || st.first_running;
 		var applied = !!st.apply_epoch;
 		var busy = yc.busy(st);
+		var justApplied = applied && !st.apply_conflict && st.kind === 'apply' && st.state === 'done' && !st.rc && st.now - st.apply_epoch < 900;
 		var score = check.when ? E('dl', { 'class': 'ytb-status-score' }, [
 			[_('Сайт'), check.site < 0 ? '—' : check.site + '%'],
 			[_('Видеосерверы'), check.nodes < 0 ? '—' : check.nodes + '%']
@@ -53,34 +54,37 @@ return view.extend({
 				E('div',{ 'class':'ytb-kicker' },_('Текущая задача')),
 				E('h3',{},taskName),E('p',{},taskBody),
 				[ 'fix','start','blocktest','nodes' ].indexOf(st.kind)>=0||st.first_running?E('button',{ 'class':'btn cbi-button-negative',click:ui.createHandlerFn(this,function(){return yc.act(yc.callStop(),self);})},_('Остановить и вернуть прежние настройки')):'',
-				E('details',{},[E('summary',{},_('Журнал задачи')),E('div',{ 'class':'ytb-pre' },(d.log||'').split('\n').slice(-40).join('\n'))])
+				E('details',{ 'data-ytb-disclosure':'live-job' },[E('summary',{},_('Журнал задачи')),E('div',{ 'class':'ytb-pre' },(d.log||'').split('\n').slice(-40).join('\n'))])
 			]);
 		} else if(hasProblem && st.apply_epoch) {
 			action=E('div',{ 'class':'ytb-action-card ytb-red' },[
 				E('div',{ 'class':'ytb-kicker' },_('Рекомендуемое действие')),
 				E('h3',{},_('Верните прежние настройки')),
 				E('p',{},_('Откат вернёт конфигурацию, которая была до последнего применения ytbest.')),
-				E('button',{ 'class':'btn cbi-button-negative',click:ui.createHandlerFn(this,function(){return rollback();})},_('Вернуть прежние настройки'))
+				E('button',{ 'class':'btn cbi-button-negative',disabled:busy?'':null,click:ui.createHandlerFn(this,function(){return rollback();})},_('Вернуть прежние настройки'))
 			]);
-		} else if(step && step.kind !== 'goto_block' && !(applied && step.kind === 'check_save')) {
-			action=E('div',{ 'class':'ytb-action-card '+(step.kind==='apply'?'ytb-yellow':'ytb-blue') },[
-				E('div',{ 'class':'ytb-kicker' },_('Следующее действие')),
+		} else if(justApplied && !allOk) {
+			action=E('div',{ 'class':'ytb-next' },[
+				E('h3',{},_('Новая стратегия применена')),
+				E('p',{},_('Откройте YouTube на телефоне и компьютере. Отметьте результат ниже.'))
+			]);
+		} else if(st.state !== undefined && !st.zapret_running && !busy) {
+			action=E('div',{ 'class':'ytb-next' },[
+				E('h3',{},_('Zapret2 остановлен')),
+				E('p',{},_('Запустите Zapret2, чтобы проверить текущую стратегию.')),
+				E('button',{ 'class':'btn cbi-button-action ytb-primary',click:ui.createHandlerFn(this,function(){return yc.act(yc.callRecover(1),self);})},_('Запустить Zapret2'))
+			]);
+		} else if(step) {
+			action=E('div',{ 'class':'ytb-next' },[
+				E('div',{ 'class':'ytb-kicker' },_('Что делать дальше')),
 				E('h3',{},step.title),E('p',{},step.text),
-				E('button',{ 'class':'btn cbi-button-action ytb-primary',disabled:yc.busy(st)&&step.kind!=='goto_block'?'':null,
+				E('button',{ 'class':'btn cbi-button-action ytb-primary',disabled:busy?'':null,
 					click:ui.createHandlerFn(this,function(){return yc.runStep(step,self);})},step.label)
-			]);
-		} else {
-			action=E('div',{ 'class':'ytb-action-card ytb-blue' },[
-				E('div',{ 'class':'ytb-kicker' },_('Следующее действие')),
-				E('h3',{},_('Автопроверка роутера')),
-				E('p',{},_('Занимает около минуты. YouTube и Discord остаются доступны.')),
-				E('button',{ 'class':'btn cbi-button-action ytb-primary',disabled:!st.zapret_running||yc.busy(st)?'':null,
-					click:ui.createHandlerFn(this,function(){return yc.act(yc.callCheck(20,0),self);})},_('Проверить сейчас · ~1 мин'))
 			]);
 		}
 
-		var checklist = applied ? E('section', { 'class': 'ytb-device-check ytb-panel' }, [
-			E('h3', {}, _('Проверка на устройствах')),
+		var checklist = applied ? E('details', { 'class': 'ytb-device-check ytb-panel', 'data-ytb-disclosure': 'device-check-' + st.apply_epoch, open: justApplied || hasProblem ? '' : null }, [
+			E('summary', {}, allOk ? _('Видео на устройствах работает') : _('Проверка видео на устройствах')),
 			E('p', { 'class': 'ytb-muted' }, st.apply_conflict
 				? _('Настройки изменились после применения. Прежние ответы больше не действуют.')
 				: _('Откройте видео на каждом устройстве и отметьте результат. Ответы сохраняются в этом браузере.')),
@@ -101,7 +105,7 @@ return view.extend({
 					}))
 				]);
 			})),
-			allOk ? E('button', { 'class': 'btn cbi-button-action', disabled: busy ? '' : null, click:ui.createHandlerFn(this,function(){
+			allOk ? E('button', { 'class': 'btn', disabled: busy || !st.zapret_running ? '' : null, click:ui.createHandlerFn(this,function(){
 				return yc.confirm(_('Сохранить хороший результат'),_('Проверка сохранит текущую работу роутера как основу для будущих сравнений. Продолжить?'),_('Проверить и сохранить'), 'cbi-button-action',function(){yc.act(yc.callCheck(20,1),self);});
 			})},_('Сохранить как хороший результат')):''
 		]) : '';
@@ -113,19 +117,16 @@ return view.extend({
 		var undo=applied && (!hasProblem || active)?E('button',{ 'class':'btn ytb-undo-link',disabled:busy?'':null,click:ui.createHandlerFn(this,function(){
 			return rollback();
 		})},_('Вернуть прежние настройки')):'';
-		var repair=E('button',{ 'class':'btn',disabled:yc.busy(st)?'':null,click:ui.createHandlerFn(this,function(){
-			return yc.confirm(_('Видео не работает'),_('Поиск новых настроек займёт около 20–25 минут. Во время поиска YouTube и Discord в доме будут недоступны. Первые две минуты включите видео на компьютере или телефоне.'),_('Начать поиск'), 'cbi-button-action',function(){yc.act(yc.callFix(1),self);});
-		})},_('Видео не работает'));
+		var repair=E('button',{ 'class':'btn',disabled:busy?'':null,click:ui.createHandlerFn(this,function(){
+			return yc.runStep({kind:'fix'},self);
+		})},_('Видео не работает — начать подбор'));
 		var warning='';
 		if(st.partial) warning=E('div',{ 'class':'ytb-banner ytb-yellow' },[
 			E('div',{},[E('div',{ 'class':'ytb-title' },_('Предыдущий поиск прервался')),E('div',{},_('Проверенные результаты сохранены. Откройте подробности, чтобы посмотреть отчёт.'))]),
 			E('a',{ 'class':'btn',href:L.url('admin/services/ytbest/details')},_('Открыть отчёт'))
 		]);
 		else if(st.busy_other) warning=E('div',{ 'class':'ytb-banner ytb-grey' },_('Сейчас запущена другая проверка (%s). Дождитесь её окончания.').format(st.busy_other));
-		else if(!st.zapret_running&&!st.zapret_stopped_by_ytbest&&!st.running) warning=E('div',{ 'class':'ytb-banner ytb-grey' },[
-			E('span',{},_('Запуск Zapret2 нужен для автопроверки.')),
-			E('button',{ 'class':'btn',click:ui.createHandlerFn(this,function(){return yc.act(yc.callRecover(1),self);})},_('Запустить Zapret2'))
-		]);
+		else if(st.state === undefined) warning=E('div',{ 'class':'ytb-banner ytb-grey' },_('Роутер не ответил. Обновите страницу.'));
 		return E('div',{ 'class':'ytb-shell ytb-home' },[
 			yc.mobileNav('overview'),
 			E('div',{ 'class':'ytb-home-head' },[E('h2',{},_('YouTube')),undo]),
@@ -133,11 +134,23 @@ return view.extend({
 			E('section',{ 'class':'ytb-panel ytb-statuscard' },[
 				E('div',{ 'class':'ytb-status-heading' },[E('span',{ 'class':'ytb-status-icon '+statusClass,'aria-hidden':'true' },statusIcon),E('h3',{},statusText)]),
 				E('p',{},statusDetail),score,
-				check.when?E('p',{ 'class':'ytb-muted ytb-status-time' },_('Последняя автопроверка: %s').format(check.when)):''
+				check.when?E('p',{ 'class':'ytb-muted ytb-status-time' },_('Последняя автопроверка: %s').format(check.when)):'',
+				action || ''
 			]),
-			E('div',{ 'class':'ytb-home-grid' },[action,checklist]),
+			checklist,
 			E('div',{ 'class':'ytb-secondary-actions' },[
-				!active && !hasProblem && (!step || step.kind !== 'fix') ? repair : '',
+				!busy && st.zapret_running && !hasProblem && !justApplied && step && step.kind === 'check' ? repair : '',
+				!busy && st.zapret_running && !hasProblem && justApplied && !allOk ? E('button',{
+					'class':'btn',click:ui.createHandlerFn(this,function(){return yc.runStep({kind:'check'},self);})
+				},_('Проверить текущую стратегию')):'',
+				!busy && st.zapret_running && check.verdict === 'changed' && step && step.kind === 'check' ? E('button',{
+					'class':'btn',click:ui.createHandlerFn(this,function(){return yc.runStep({kind:'nodes'},self);})
+				},_('Обновить список видеосерверов')):'',
+				!busy && st.zapret_running && !applied && !st.has_base && check.verdict === 'ok' && step && step.kind === 'check' ? E('button',{
+					'class':'btn',click:ui.createHandlerFn(this,function(){
+						return yc.confirm(_('Запомнить хороший результат'),_('Сначала убедитесь, что видео работает на телефоне и компьютере. Сохранить этот результат для будущих сравнений?'),_('Сохранить'),'cbi-button-action',function(){yc.act(yc.callCheck(20,1),self);});
+					})
+				},_('Запомнить хороший результат')):'',
 				E('a',{href:L.url('admin/services/ytbest/details')},_('История и отчёты'))
 			])
 		]);
