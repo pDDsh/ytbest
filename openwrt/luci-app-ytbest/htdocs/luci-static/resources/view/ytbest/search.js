@@ -17,6 +17,9 @@ function searchDecision(st, comparison, protocols) {
 	if (!candidate)
 		return st.apply_epoch >= st.report_epoch ? null : { title: _('Подбор завершён. Новая стратегия не найдена'), text: _('Текущие настройки остаются в работе.') };
 	var compared = st.blocktest_epoch >= st.block_epoch;
+	if (compared && st.apply_allowed && st.iphone_candidate)
+		return { title: _('Подбор завершён. Стратегия для iPhone готова'), text: _('Замер TCP/TLS пройден. После применения откройте видео на iPhone в Wi-Fi роутера.'), kind: 'apply',
+			label: _('Применить стратегию для iPhone'), green: true };
 	if (compared && st.apply_allowed && st.blocktest_verdict === 'better') {
 		var newer = (comparison || '').match(/^новый блок\s*:\s*(\d+)\/(\d+) \((\d+) %\)/m);
 		var current = (comparison || '').match(/^текущий \([^)]*\):\s*(\d+)\/(\d+) \((\d+) %\)/m);
@@ -87,15 +90,21 @@ return view.extend({
 				click: ui.createHandlerFn(this, function() { return yc.runStep(decision, self); })
 			}, decision.label) : ''
 		]) : '';
-		var sniff = E('input', { type: 'checkbox', checked: '' });
+		var sniff = E('input', { type: 'checkbox', checked: self.ytbSniff !== false ? '' : null,
+			change: function(ev) { self.ytbSniff = ev.target.checked; } });
+		var iphone = E('input', { type: 'checkbox', checked: self.ytbIphone ? '' : null, 'aria-describedby': 'ytb-search-iphone-hint',
+			change: function(ev) { self.ytbIphone = ev.target.checked; } });
 		var start = E('section', { 'class': 'ytb-panel' }, [
 			E('h3', {}, _('Найти новые настройки')),
 			E('p', {}, _('Поиск занимает 20–25 минут. На это время Zapret2 отключится. YouTube и Discord могут стать недоступны.')),
+			E('p', {}, E('label', {}, [ iphone, ' ', _('Учесть iPhone при подборе') ])),
+			E('p', { id: 'ytb-search-iphone-hint', 'class': 'ytb-muted' },
+				_('ytbest добавит поправку для iPhone к найденной стратегии перед сравнением. После применения проверьте видео на iPhone.')),
 			E('div', { 'class': 'ytb-btns' }, [
 				E('label', {}, [ sniff, ' ', _('сначала найти узлы (2 мин; в это время включите видео на ПК или айфоне)') ]),
 				E('button', { 'class': decision || finish ? 'btn' : 'btn cbi-button-action', disabled: yc.busy(st) ? '' : null, click: ui.createHandlerFn(this, function() {
-					return yc.confirm(_('Подобрать блок'), _('Zapret2 будет выключен ~20–25 мин. Продолжить?'), _('Подобрать'), 'cbi-button-action', function() {
-						yc.act(yc.callFix(sniff.checked ? 1 : 0), self, true);
+					return yc.confirm(iphone.checked ? _('Подобрать стратегию для iPhone') : _('Подобрать стратегию'), _('Zapret2 будет выключен ~20–25 мин. Продолжить?'), _('Подобрать'), 'cbi-button-action', function() {
+						yc.act(yc.callFix(sniff.checked ? 1 : 0, iphone.checked ? 1 : 0), self, true);
 					});
 				}) }, _('Подобрать · ~25 мин'))
 			]),
@@ -134,6 +143,7 @@ return view.extend({
 				E('h3', {}, _('Отчёт последнего подбора')),
 				E('div', { 'class': 'ytb-muted' }, st.report_epoch ? _('от %s').format(yc.dmhm(st.report_epoch)) : ''),
 				E('p', {}, [ _('blockcheck2 принял блок одной строкой: '), acc ]),
+				st.kind === 'fix' && !st.running && st.iphone_candidate ? E('p', {}, _('Поправка для iPhone включена в найденную стратегию.')) : '',
 				verdict && !finish && !st.running ? E('p', {}, E('strong', {}, verdict)) : '',
 				E('div', { 'class': 'ytb-btns' }, [
 					E('a', { 'class': 'btn', href: L.url('admin/services/ytbest/details/block') }, _('Открыть сравнение стратегий'))

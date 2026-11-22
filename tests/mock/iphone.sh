@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-for fn in iphone_build iphone_candidate candidate_apply_allowed file_sig; do
+for fn in iphone_build iphone_candidate iphone_search_block iphone_mark valid_block candidate_apply_allowed file_sig; do
 	case "$fn" in file_sig) grep '^file_sig()' ytbest.sh ;;
 		*) sed -n "/^$fn() {/,/^}/p" ytbest.sh ;;
 	esac
@@ -50,9 +50,23 @@ measurement() {
 reject() {
 	if "$@"; then echo "Unexpected success: $*" >&2; exit 1; fi
 }
+cp "$T/current" "$T/search"
+iphone_search_block "$T/search" > "$T/search.note"
+cmp "$T/iphone" "$T/search"
+grep -q 'перед сравнением' "$T/search.note"
+iphone_search_block "$T/search" > "$T/search.note"
+cmp "$T/iphone" "$T/search"
+grep -q 'уже есть' "$T/search.note"
+head -n 3 "$T/current" > "$T/single"
+iphone_search_block "$T/single" > "$T/search.note"
+[ "$(wc -l < "$T/single")" -eq 4 ]
+tail -1 "$T/single" | grep -q '^--lua-desync=multidisorder:.*:strategy=2$'
+reject iphone_search_block "$T/invalid"
+reject iphone_search_block "$T/missing"
 measurement 12/24
 reject candidate_apply_allowed "$block"
-printf '%s %s\n' "$(file_sig "$block")" "$(file_sig "$CONF")" > "$T/iphone.state"
+iphone_mark "$block" "$(file_sig "$CONF")"
+iphone_candidate
 candidate_apply_allowed "$block"
 measurement 11/24
 reject candidate_apply_allowed "$block"
@@ -62,4 +76,4 @@ measurement 12/24
 printf '\n' >> "$CONF"
 reject iphone_candidate
 reject candidate_apply_allowed "$block"
-echo '9 iPhone preparation and comparison scenarios passed'
+echo '14 iPhone preparation, search and comparison scenarios passed'

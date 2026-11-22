@@ -19,7 +19,7 @@ var callBackups = rpc.declare({ object: 'luci.ytbest', method: 'backups', expect
 var callCurrent = rpc.declare({ object: 'luci.ytbest', method: 'current' });
 var callPartial = rpc.declare({ object: 'luci.ytbest', method: 'report_partial', expect: { text: '' } });
 var callCheck = rpc.declare({ object: 'luci.ytbest', method: 'check_start', params: [ 'attempts', 'save' ] });
-var callFix = rpc.declare({ object: 'luci.ytbest', method: 'fix_start', params: [ 'sniff' ] });
+var callFix = rpc.declare({ object: 'luci.ytbest', method: 'fix_start', params: [ 'sniff', 'iphone' ] });
 var callIphone = rpc.declare({ object: 'luci.ytbest', method: 'iphone_prepare' });
 var callBlocktest = rpc.declare({ object: 'luci.ytbest', method: 'blocktest_start', params: [ 'which' ] });
 var callApply = rpc.declare({ object: 'luci.ytbest', method: 'apply_start', params: [ 'which' ] });
@@ -374,7 +374,7 @@ var Common = baseclass.extend({
 		case 'check_save': return self.act(callCheck(20, 1), view, true);
 		case 'check': return self.act(callCheck(20, 0), view, true);
 		case 'nodes': return self.confirm(_('Найти видеосерверы'), _('Сразу после запуска включите видео на компьютере или телефоне в сети роутера. Когда сбор завершится, повторите проверку.'), _('Начать сбор'), 'cbi-button-action', function() { self.act(callNodes(), view); });
-		case 'fix': return self.confirm(_('Подобрать новую стратегию'), _('Подбор займёт около 20–25 минут. YouTube и Discord могут стать недоступны. Сразу после запуска включите видео на компьютере или телефоне в сети роутера, чтобы он нашёл видеосерверы.'), _('Начать подбор'), 'cbi-button-action', function() { self.act(callFix(1), view, true); });
+		case 'fix': return self.confirm(_('Подобрать новую стратегию'), _('Подбор займёт около 20–25 минут. YouTube и Discord могут стать недоступны. Сразу после запуска включите видео на компьютере или телефоне в сети роутера, чтобы он нашёл видеосерверы.'), _('Начать подбор'), 'cbi-button-action', function() { self.act(callFix(1, 0), view, true); });
 		case 'blocktest': return self.confirm(_('Сравнить стратегии'), _('Роутер сравнит новую и текущую стратегии за 4 минуты. На это время YouTube и Discord могут стать недоступны.'), _('Начать сравнение'), 'cbi-button-action', function() { self.act(callBlocktest('last'), view, true); });
 		case 'apply': return self.confirm(_('Применить новую стратегию'), _('Роутер включит новую секцию с датой и временем. Прежняя стратегия останется в списке выключенной. Если после проверки станет заметно хуже, роутер вернёт прежние настройки.'), _('Применить стратегию'), 'cbi-button-action', function() { self.act(callApply('last'), view, true); });
 		}

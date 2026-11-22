@@ -16,7 +16,7 @@
 # Кандидаты: /root/ytbest/candidates.txt (одна стратегия на строку, # — комментарий).
 # Итог: /root/ytbest/last_report.txt и /root/ytbest/last_block.txt (переживают перезагрузку).
 
-VER=1.4.7
+VER=1.4.8
 HELPER_VER=1.4.5
 HELPER_RELEASE=$HELPER_VER
 SELF=$(readlink -f "$0" 2>/dev/null); [ -n "$SELF" ] || SELF=$0
@@ -173,9 +173,10 @@ ytbest $VER — подбор блока circular для YouTube (Zapret2)
 При новой блокировке (1.2):
   ytbest check [--save]  — жива ли стратегия: соединения при работающем Zapret2 (~30 с)
                            --save — запомнить результат как эталон «всё работает»
-  ytbest fix [-s] [-t сек] — аварийный подбор 15–20 мин: слушает узлы (смотрите YouTube),
+  ytbest fix [-s] [-t сек] [--iphone] — аварийный подбор 15–20 мин: слушает узлы (смотрите YouTube),
                            предпроверка, отбор трудных, кандидаты, перепроверка лидеров,
                            проверка блока целиком (новый против текущего). -s — без прослушки
+                           --iphone — добавить поправку TLS для iPhone перед сравнением
   ytbest iphone            — подготовить отдельный вариант текущей стратегии для iPhone
   ytbest apply [-y] [-n] [файл] — вставить блок (по умолчанию last_block.txt) в Zapret2:
                            копия конфига, секция 'ytbest', старые YouTube-секции выключаются,
@@ -983,10 +984,12 @@ hist_add() {
 
 # ---------------------------------------------------------------- fix: аварийный подбор
 do_fix() {
+	local iphone_mode=0
 	SEC=$C_SNSEC; SKIP=0
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			-s) SKIP=1; shift ;;
+			--iphone) iphone_mode=1; shift ;;
 			-t) SEC=$2; shift 2 ;;
 			*) echo "Неизвестный ключ: $1"; return 1 ;;
 		esac
@@ -1030,7 +1033,9 @@ do_fix() {
 	echo "state=starting kind=fix started=$(date +%s)" > "$STATUS"
 	trap - EXIT INT TERM   # замок забирает фоновая часть _fix
 	[ "$BGJ" = 1 ] && exec > "$RUN/job.log" 2>&1   # фоном (-b): дальше run.log пишет _fix
-	rotate_log; setsid /bin/sh "$SELF" _fix www.youtube.com $(cat "$RUN/fix.nodes") > "$RUN/run.log" 2>&1 < /dev/null &
+	set -- www.youtube.com $(cat "$RUN/fix.nodes")
+	[ "$iphone_mode" = 0 ] || set -- --iphone "$@"
+	rotate_log; setsid /bin/sh "$SELF" _fix "$@" > "$RUN/run.log" 2>&1 < /dev/null &
 	sleep 1
 	echo
 	echo "2/2. Подбор запущен (15–20 мин). Всё это время Zapret2 ВЫКЛЮЧЕН (YouTube и Discord не работают)."
@@ -1168,6 +1173,8 @@ block_test() {
 }
 
 do_fixrun() {
+	local iphone_mode=0
+	if [ "$1" = --iphone ]; then iphone_mode=1; shift; fi
 	NODES="$*"
 	handover_lock
 	BPID=""; JK=fix
@@ -1218,7 +1225,9 @@ do_fixrun() {
 	echo "$(date '+%H:%M:%S') трудные: ${HARD:-нет}" >> "$RUN/run.log"
 	if [ -z "$HARD" ]; then
 		restore_zapret
-		{ echo "=== ytbest fix: аварийный подбор ==="; report_protocols; echo; echo "--- Предпроверка (2 опорные строки × 3 попытки, отпечаток браузера) ---"
+		{ echo "=== ytbest fix: аварийный подбор ==="; report_protocols; echo
+		  [ "$iphone_mode" = 0 ] || echo "iPhone: вариант не собран, потому что предпроверка не нашла подходящих адресов для подбора."
+		  echo "--- Предпроверка (2 опорные строки × 3 попытки, отпечаток браузера) ---"
 		  awk -F'\t' '{ printf "%-44s %s  %d/%d\n", $1, ($2 == "open" ? "открыт без обхода" : $2 == "soft" ? "мягкий (всё проходит)" : $2 == "nodata" ? "нет данных (не резолвится?)" : "трудный"), $3, $4 }' "$RUN/pre/class.tsv"
 		  echo; echo "Трудных адресов нет: опорные строки проходят везде. Если YouTube при этом не работает —"
 		  echo "проблема не в узлах из списка: повторите ytbest fix, обязательно включив видео в первые 2 минуты."; } > "$RUN/report.txt"
@@ -1259,6 +1268,13 @@ do_fixrun() {
 	echo "state=analyzing kind=fix" > "$STATUS"
 	analyze "$SCR+$FREP" browser 6 "$T0" $HARD
 	{ echo; echo "Повторы: $SCR на всех кандидатов (отсев) + ещё $FREP на $FIN финалистов. Вставить блок: ytbest apply (с копией и откатом)."; } >> "$RUN/report.txt"
+	if [ "$iphone_mode" = 1 ]; then
+		if iphone_search_block "$RUN/block.txt" >> "$RUN/report.txt"; then
+			echo "Поправка для iPhone учтена. Сравниваю готовый вариант по TCP/TLS." >> "$RUN/run.log"
+		else
+			rm -f "$RUN/block.txt"
+		fi
+	fi
 	# 6) блок целиком (circular), новый против текущего: 8 соединений подряд на адрес
 	FTCONF=""; FTBLOCK=""
 	if [ -s "$RUN/block.txt" ] && [ -f "$AUTOLUA" ]; then
@@ -1276,7 +1292,13 @@ do_fixrun() {
 	mv "$RUN/report.fix" "$RUN/report.txt"
 	restore_zapret
 	cp "$RUN/report.txt" "$BASE/last_report.txt" 2>/dev/null
-	cp "$RUN/block.txt" "$BASE/last_block.txt" 2>/dev/null
+	if cp "$RUN/block.txt" "$BASE/last_block.txt" 2>/dev/null; then
+		rm -f "$BASE/iphone.state"
+		if [ "$iphone_mode" = 1 ]; then
+			iphone_mark "$BASE/last_block.txt" "$(file_sig "$CONF")" ||
+				echo "Не удалось отметить вариант для iPhone." >> "$RUN/run.log"
+		fi
+	fi
 	if [ -n "$FTCONF" ] && [ -n "$FTBLOCK" ] &&
 		[ "$(file_sig "$CONF")" = "$FTCONF" ] && [ "$(file_sig "$BASE/last_block.txt")" = "$FTBLOCK" ]; then
 		publish_blocktest "$RUN/fix.comparison" "$FTCONF" "$FTBLOCK"
@@ -1310,6 +1332,7 @@ iphone_build() {
 			n = substr($0, length(line) + 11) + 0
 			if (n < last || n > last + 1) bad = 1
 			last = n
+			last_step_line = NR
 			if (line == rule) exists = 1
 			if (n >= 2 && !added++) print rule ":strategy=2"
 			if (n >= 2) $0 = line ":strategy=" (n + 1)
@@ -1317,8 +1340,40 @@ iphone_build() {
 		{ print }
 		END {
 			if (exists) exit 2
-			if (bad || circular != 1 || last < 2 || last >= 99) exit 1
+			if (bad || circular != 1 || !last || last >= 99) exit 1
+			if (last == 1) {
+				if (last_step_line != NR) exit 1
+				print rule ":strategy=2"
+			}
 		}' "$1"
+}
+
+iphone_search_block() {
+	local block=$1 adjusted=$1.iphone
+	if [ -s "$block" ]; then
+		if iphone_build "$block" > "$adjusted"; then
+			if valid_block "$adjusted" >/dev/null && mv -f "$adjusted" "$block"; then
+				echo "iPhone: поправка добавлена перед сравнением по TCP/TLS."
+				return 0
+			fi
+		elif [ "$?" = 2 ] && valid_block "$block" >/dev/null; then
+			rm -f "$adjusted"
+			echo "iPhone: поправка уже есть в найденной стратегии."
+			return 0
+		fi
+	fi
+	rm -f "$adjusted"
+	echo "iPhone: подобрать совместимый вариант не удалось."
+	return 1
+}
+
+iphone_mark() {
+	local block_sig
+	block_sig=$(file_sig "$1")
+	[ -n "$block_sig" ] && [ -n "$2" ] &&
+		printf '%s %s\n' "$block_sig" "$2" > "$BASE/iphone.state.tmp" &&
+		chmod 600 "$BASE/iphone.state.tmp" &&
+		mv -f "$BASE/iphone.state.tmp" "$BASE/iphone.state"
 }
 
 do_iphone() {
@@ -1344,9 +1399,8 @@ do_iphone() {
 	valid_block "$BASE/iphone.block.tmp" >/dev/null || return 1
 	[ "$source_sig" = "$(file_sig "$CONF")" ] ||
 		{ echo "Текущая стратегия изменилась. Повторите подготовку."; return 1; }
-	printf '%s %s\n' "$(file_sig "$BASE/iphone.block.tmp")" "$source_sig" > "$BASE/iphone.state.tmp" &&
-		chmod 600 "$BASE/iphone.block.tmp" "$BASE/iphone.state.tmp" &&
-		mv -f "$BASE/iphone.state.tmp" "$BASE/iphone.state" &&
+	chmod 600 "$BASE/iphone.block.tmp" &&
+		iphone_mark "$BASE/iphone.block.tmp" "$source_sig" &&
 		mv -f "$BASE/iphone.block.tmp" "$BASE/last_block.txt" &&
 		rm -f "$BASE/last_blocktest.state" "$BASE/last_blocktest.txt" ||
 		{ echo "Не удалось сохранить вариант для iPhone."; return 1; }

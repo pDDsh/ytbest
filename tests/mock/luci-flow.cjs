@@ -153,4 +153,38 @@ assert.equal(search.searchDecision(fresh, scoreReport, dual).green, false);
 assert.equal(search.searchDecision({ ...fresh, apply_allowed: false }, scoreReport, dual).kind, 'blocktest');
 assert.equal(search.searchDecision({ ...fresh, blocktest_verdict: 'same' }, scoreReport, dual).kind, undefined);
 assert.equal(search.searchDecision({ ...fresh, running: true, kind: 'apply' }, scoreReport, dual), null);
-console.log('9 post-search and protocol display assertions passed');
+const iphoneReady = search.searchDecision({ ...fresh, iphone_candidate: true, blocktest_verdict: 'same' }, scoreReport, dual);
+assert.equal(iphoneReady.kind, 'apply');
+assert.equal(iphoneReady.label, 'Применить стратегию для iPhone');
+assert.equal(search.searchDecision({ ...fresh, iphone_candidate: true, blocktest_verdict: 'same', apply_allowed: false }, scoreReport, dual).kind, undefined);
+console.log('12 post-search and protocol display assertions passed');
+
+const fixCalls = [];
+const searchView = vm.runInNewContext('(function () {' + readFileSync(searchSource, 'utf8') + '})()', {
+	view: { extend: value => value },
+	yc: {
+		busy: () => false, applyOutcome: () => '', mobileNav: () => '', banners: () => '', progress: () => '', lastJob: () => '',
+		confirm: (_, __, ___, ____, accept) => accept(),
+		callFix: (...args) => fixCalls.push(args), act: () => {}
+	},
+	ui: { createHandlerFn: (_, callback) => callback },
+	E: (tag, attributes, children) => ({ tag, attributes, children }),
+	_: text => text
+});
+function searchForm() {
+	const nodes = elements(searchView.ytbDraw({ st: { state: 'none' } }));
+	const iphone = nodes.find(node => node.attributes?.['aria-describedby'] === 'ytb-search-iphone-hint');
+	const sniff = nodes.find(node => node.tag === 'input' && node !== iphone);
+	const start = nodes.find(node => node.tag === 'button' && node.children === 'Подобрать · ~25 мин');
+	iphone.checked = iphone.attributes.checked === '';
+	sniff.checked = sniff.attributes.checked === '';
+	return { iphone, sniff, start };
+}
+let form = searchForm();
+form.start.attributes.click();
+form.iphone.attributes.change({ target: { checked: true } });
+form.sniff.attributes.change({ target: { checked: false } });
+form = searchForm();
+form.start.attributes.click();
+assert.deepEqual(fixCalls, [[1, 0], [0, 1]]);
+console.log('Ordinary and iPhone search options submit the selected values');
