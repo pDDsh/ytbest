@@ -16,7 +16,7 @@
 # Кандидаты: /root/ytbest/candidates.txt (одна стратегия на строку, # — комментарий).
 # Итог: /root/ytbest/last_report.txt и /root/ytbest/last_block.txt (переживают перезагрузку).
 
-VER=1.4.6
+VER=1.4.7
 HELPER_VER=1.4.5
 HELPER_RELEASE=$HELPER_VER
 SELF=$(readlink -f "$0" 2>/dev/null); [ -n "$SELF" ] || SELF=$0
@@ -868,7 +868,11 @@ do_check() {
 		if fmt_ok "$BASE/check.base"; then cp "$BASE/check.base" "$CBF"
 		else [ $Q = 1 ] || echo "Эталон $BASE/check.base записан более новой версией ytbest — не понимаю формат, сравнивать не буду (перезапишите: ytbest check --save)."; fi
 	fi
-	[ $Q = 1 ] || echo "Проверка при работающем Zapret2: $CN соединений на каждый адрес, отпечаток браузера Chrome (~$((CN * 3 + 5)) с)..."
+	local estimate=$((CN * 3 + 5))
+	if [ "${BGW:-}" = check ]; then
+		echo "state=running kind=check mode=check est_sec=$estimate est_min=$(((estimate + 59) / 60)) started=$(date +%s)" > "$STATUS"
+	fi
+	[ $Q = 1 ] || echo "Проверка при работающем Zapret2: $CN соединений на каждый адрес, отпечаток браузера Chrome (~$estimate с)..."
 	[ $Q = 1 ] || echo "(сайт и картинка качаются целиком — так виден обрыв потока; узлы видео — только рукопожатие)"
 	for H in $TG; do
 		IP=$(resolve4 "$H")
@@ -1565,13 +1569,15 @@ do_undo() {
 # ---------------------------------------------------------------- команды
 st_parse() {
 	# key=value из $STATUS без source (1.3)
-	state=""; cnt=0; total=0; mode=""; node=""; est_min=0; started=0; kind=""; rc=""; ssec=""
+	state=""; cnt=0; total=0; mode=""; node=""; est_min=0; est_sec=0; check_elapsed_sec=-1; started=0; kind=""; rc=""; ssec=""
 	[ -f "$STATUS" ] || return 1
 	for kv in $(head -1 "$STATUS" | tr -cd 'A-Za-z0-9_=. ~+-'); do
 		case "$kv" in state=*) state=${kv#*=} ;; cnt=*) cnt=${kv#*=} ;; total=*) total=${kv#*=} ;; mode=*) mode=${kv#*=} ;;
-			node=*) node=${kv#*=} ;; est_min=*) est_min=${kv#*=} ;; started=*) started=${kv#*=} ;; kind=*) kind=${kv#*=} ;; rc=*) rc=${kv#*=} ;; sec=*) ssec=${kv#*=} ;; esac
+			node=*) node=${kv#*=} ;; est_min=*) est_min=${kv#*=} ;; est_sec=*) est_sec=${kv#*=} ;; check_elapsed_sec=*) check_elapsed_sec=${kv#*=} ;; started=*) started=${kv#*=} ;; kind=*) kind=${kv#*=} ;; rc=*) rc=${kv#*=} ;; sec=*) ssec=${kv#*=} ;; esac
 	done
 	case "$cnt" in ''|*[!0-9]*) cnt=0 ;; esac; case "$total" in ''|*[!0-9]*) total=0 ;; esac; case "$started" in ''|*[!0-9]*) started=0 ;; esac
+	case "$est_sec" in ''|*[!0-9]*) est_sec=0 ;; esac
+	case "$check_elapsed_sec" in ''|*[!0-9]*) check_elapsed_sec=-1 ;; esac
 	case "$ssec" in ''|*[!0-9]*) ssec=$C_SNSEC ;; esac
 	case "$est_min" in ''|*[!0-9]*) est_min=0 ;; esac; case "$rc" in *[!0-9]*) rc="" ;; esac
 	return 0
@@ -1630,6 +1636,7 @@ status_json() {
 	NOW=$(date +%s); AL=0; alive && AL=1
 	EL=0; UNTIL=0; P=0
 	[ "$started" -gt 0 ] && EL=$(( (NOW - started) / 60 )) && [ "$est_min" -gt 0 ] && UNTIL=$((started + est_min * 60))
+	[ "$est_sec" -gt 0 ] && [ "$started" -gt 0 ] && UNTIL=$((started + est_sec))
 	[ "$total" -gt 0 ] && P=$((cnt * 100 / total)) && [ $P -gt 99 ] && P=99
 	ZR=0; pgrep nfqws2 >/dev/null 2>&1 && ZR=1
 	ZS=0; { [ -f "$FLAG" ] || [ -f "$FLAG.busy" ]; } && ZS=1
@@ -1660,6 +1667,7 @@ status_json() {
 		"$VER" "$([ "$PKG" = 1 ] && echo true || echo false)" "$(jesc "$state")" "$(jesc "$kind")" "$(jesc "$mode")" "$(jesc "$(phase_text "$mode")")" "$cnt" "$total" "$P" "$(jesc "$node")"
 	printf '"est_min":%d,"started":%d,"elapsed_min":%d,"until":%d,"now":%d,"rc":%d,"running":%s,"lock_what":"%s",' \
 		"$est_min" "$started" "$EL" "$UNTIL" "$NOW" "${rc:--1}" "$([ $AL = 1 ] && echo true || echo false)" "$(jesc "$([ $AL = 1 ] && lock_what)")"
+	printf '"est_sec":%d,"check_elapsed_sec":%d,' "$est_sec" "$check_elapsed_sec"
 	printf '"zapret_running":%s,"zapret_stopped_by_ytbest":%s,"busy_other":"%s","partial":%s,"partial_when":"%s","partial_logs":%d,"partial_block":%s,' \
 		"$([ $ZR = 1 ] && echo true || echo false)" "$([ $ZS = 1 ] && echo true || echo false)" "$BO" "$([ $PA = 1 ] && echo true || echo false)" "$(jesc "$PW")" "$PL" "$([ -s "$BASE/partial_block.txt" ] && echo true || echo false)"
 	printf '"watchdog":%s,"schedule":%s,"has_base":%s,"base_when":"%s","last_check_when":"%s","last_check_epoch":%d,"last_check_site":%d,"last_check_nodes":%d,"last_check_verdict":"%s",' \
@@ -1879,11 +1887,14 @@ bg_start() {
 bg_est() { case "$1" in check) echo $((C_ATT * 3 / 60 + 1)) ;; apply) echo $((C_APPLY * 6 / 60 + 2)) ;; nodes) echo $((C_SNSEC / 60 + 1)) ;; fix) echo $((C_SNSEC / 60 + 18)) ;; blocktest) echo 4 ;; *) echo 1 ;; esac; }
 do_bg() {
 	BGW=$1; shift
+	local check_begin check_elapsed
 	handover_lock; BGJ=1
 	trap 'release_lock' EXIT
 	echo "$(date '+%d.%m.%Y %H:%M:%S') ytbest $BGW $* (фоном)"
 	case "$BGW" in
-		check) trap 'echo "state=stopped kind=check" > "$STATUS"; exit 1' INT TERM HUP; do_check "$@" ;;
+		check) trap 'echo "state=stopped kind=check" > "$STATUS"; exit 1' INT TERM HUP
+		check_begin=$(date +%s)
+		do_check "$@" ;;
 		apply) trap '[ -f "$RUN/apply.inserted" ] && echo "Прервано после записи. Прежняя стратегия: ytbest undo ${BK##*/}"; echo "state=stopped kind=apply" > "$STATUS"; exit 1' INT TERM HUP; do_apply -y "$@" ;;
 		undo) trap 'echo "state=stopped kind=undo" > "$STATUS"; exit 1' INT TERM HUP; do_undo "$@" ;;
 		nodes) trap 'pkill -f "[y]tsniff" 2>/dev/null; echo "state=stopped kind=nodes" > "$STATUS"; exit 1' INT TERM HUP; do_nodes "$@" ;;
@@ -1893,6 +1904,11 @@ do_bg() {
 	esac
 	RC=$?
 	case "$BGW" in
+		check)
+			check_elapsed=$(($(date +%s) - check_begin))
+			[ "$check_elapsed" -ge 0 ] || check_elapsed=0
+			echo "state=done kind=check rc=$RC check_elapsed_sec=$check_elapsed" > "$STATUS"
+			echo "$(date '+%H:%M:%S') готово (код $RC)" ;;
 		fix|blocktest) if [ $RC != 0 ]; then echo "state=failed kind=$BGW rc=$RC" > "$STATUS"; cat "$RUN/job.log" >> "$RUN/run.log" 2>/dev/null; fi ;;
 		*) echo "state=done kind=$BGW rc=$RC" > "$STATUS"; echo "$(date '+%H:%M:%S') готово (код $RC)" ;;
 	esac

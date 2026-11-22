@@ -371,8 +371,8 @@ var Common = baseclass.extend({
 		var self = this;
 		switch (step.kind) {
 		case 'first': return self.startFirst(view);
-		case 'check_save': return self.act(callCheck(20, 1), view);
-		case 'check': return self.act(callCheck(20, 0), view);
+		case 'check_save': return self.act(callCheck(20, 1), view, true);
+		case 'check': return self.act(callCheck(20, 0), view, true);
 		case 'nodes': return self.confirm(_('Найти видеосерверы'), _('Сразу после запуска включите видео на компьютере или телефоне в сети роутера. Когда сбор завершится, повторите проверку.'), _('Начать сбор'), 'cbi-button-action', function() { self.act(callNodes(), view); });
 		case 'fix': return self.confirm(_('Подобрать новую стратегию'), _('Подбор займёт около 20–25 минут. YouTube и Discord могут стать недоступны. Сразу после запуска включите видео на компьютере или телефоне в сети роутера, чтобы он нашёл видеосерверы.'), _('Начать подбор'), 'cbi-button-action', function() { self.act(callFix(1), view, true); });
 		case 'blocktest': return self.confirm(_('Сравнить стратегии'), _('Роутер сравнит новую и текущую стратегии за 4 минуты. На это время YouTube и Discord могут стать недоступны.'), _('Начать сравнение'), 'cbi-button-action', function() { self.act(callBlocktest('last'), view, true); });
@@ -399,6 +399,15 @@ var Common = baseclass.extend({
 		]);
 	},
 
+	checkTiming: function(st) {
+		if (!(st.est_sec > 0 && st.started > 0 && st.now > 0))
+			return _('Проверка запущена. Время окончания уточняется.');
+		var elapsed = Math.max(0, st.now - st.started);
+		if (elapsed >= st.est_sec)
+			return _('Прошло %d с · проверка ещё идёт.').format(elapsed);
+		return _('Около %d с всего · прошло %d с · осталось примерно %d с.').format(st.est_sec, elapsed, st.est_sec - elapsed);
+	},
+
 	/* прогресс задачи + сворачиваемый журнал (run.log перечитывается целиком, показываем хвост) */
 	progress: function(st, log, view) {
 		var self = this;
@@ -415,7 +424,8 @@ var Common = baseclass.extend({
 			E('h3', {}, kindText + (st.state == 'analyzing' ? _(' — подсчёт результатов') : '')),
 			E('div', {}, info),
 			pct !== null ? E('div', { 'class': 'ytb-progress' }, E('div', { style: 'width:' + pct + '%' })) : E('div', { 'class': 'ytb-progress' }, E('div', { style: 'width:5%' })),
-			E('div', { 'class': 'ytb-muted' }, _('Прошло %d мин из ~%d%s.').format(st.elapsed_min, st.est_min, st.until ? _(', закончится ~%s').format(hm(st.until)) : '')),
+			E('div', { 'class': 'ytb-muted' }, st.kind === 'check' ? self.checkTiming(st) :
+				_('Прошло %d мин из ~%d%s.').format(st.elapsed_min, st.est_min, st.until ? _(', закончится ~%s').format(hm(st.until)) : '')),
 			E('div', { 'class': 'ytb-btns', style: 'margin:8px 0' }, [
 				[ 'fix', 'start', 'blocktest', 'nodes' ].indexOf(st.kind) >= 0 ? E('button', { 'class': 'btn cbi-button-negative', click: ui.createHandlerFn(view, function() {
 					return self.act(callStop(), view);

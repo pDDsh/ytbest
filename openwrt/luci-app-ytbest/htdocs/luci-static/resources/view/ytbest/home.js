@@ -79,7 +79,8 @@ return view.extend({
 		if(active) {
 			var taskName={fix:_('Поиск новых настроек'),start:_('Поиск новых настроек'),check:_('Автопроверка роутера'),apply:_('Использование новых настроек'),undo:_('Возврат прежних настроек'),blocktest:_('Сравнение вариантов'),nodes:_('Поиск видеосерверов')}[st.kind]||_('Задача ytbest');
 			var taskBody=st.first_running?(st.first_msg||_('Первый запуск · этап %d из 2').format(st.first_step||1)):
-				(st.phase==='sniff'?_('Включите YouTube на компьютере или телефоне в сети этого роутера. Осталось %d:%02d.').format(Math.floor(Math.max(0,(st.started||st.now)+(st.sniff_sec||120)-st.now)/60),Math.max(0,(st.started||st.now)+(st.sniff_sec||120)-st.now)%60):
+				(st.kind === 'check' ? yc.checkTiming(st) :
+				st.phase==='sniff'?_('Включите YouTube на компьютере или телефоне в сети этого роутера. Осталось %d:%02d.').format(Math.floor(Math.max(0,(st.started||st.now)+(st.sniff_sec||120)-st.now)/60),Math.max(0,(st.started||st.now)+(st.sniff_sec||120)-st.now)%60):
 				_('Этап: %s · прошло %d мин.').format(st.phase_text||taskName,st.elapsed_min||0));
 			action=E('div',{ 'class':'ytb-action-card ytb-blue' },[
 				E('div',{ 'class':'ytb-kicker' },_('Текущая задача')),
@@ -161,6 +162,8 @@ return view.extend({
 			E('section',{ 'class':'ytb-panel ytb-statuscard' },[
 				E('div',{ 'class':'ytb-status-heading' },[E('span',{ 'class':'ytb-status-icon '+statusClass,'aria-hidden':'true' },statusIcon),E('h3',{},statusText)]),
 				statusDetail ? E('p',{},statusDetail) : '',
+				!active && st.kind === 'check' && st.state === 'done' && st.rc === 0 && st.check_elapsed_sec >= 0 ?
+					E('p', { 'class': 'ytb-status-time' }, _('Автопроверка заняла %d с.').format(st.check_elapsed_sec)) : '',
 				st.apply_section && !st.apply_conflict ? E('p', { 'class':'ytb-status-time' }, _('Сейчас используется: %s').format(st.apply_section)) : '',
 				action || '',
 				manualSearch ? E('div', { 'class':'ytb-manual-action' }, [repair]) : '',

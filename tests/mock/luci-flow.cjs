@@ -4,13 +4,23 @@ const { join } = require('node:path');
 const vm = require('node:vm');
 
 const source = join(__dirname, '../../openwrt/luci-app-ytbest/htdocs/luci-static/resources/ytbest/common.js');
-const common = vm.runInNewContext('String.prototype.format = function (value) { return this.replace("%s", value); };\n' +
+const common = vm.runInNewContext('String.prototype.format = function (...args) { let i = 0; return this.replace(/%[sd]/g, () => args[i++]); };\n' +
 	'(function () {' + readFileSync(source, 'utf8') + '})()', {
 	baseclass: { extend: value => value },
 	rpc: { declare: () => () => {} },
 	E: (tag, attributes, children) => ({ tag, attributes, children }),
 	_: text => text
 });
+
+const timing = { est_sec: 65, now: 1030, started: 1000 };
+assert.match(common.checkTiming({}), /Время окончания уточняется/);
+assert.match(common.checkTiming({ ...timing, now: 1000 }), /прошло 0 с.*65 с/);
+assert.match(common.checkTiming(timing), /65 с всего.*прошло 30 с.*35 с/);
+assert.match(common.checkTiming({ ...timing, now: 1064 }), /примерно 1 с/);
+assert.match(common.checkTiming({ ...timing, now: 1065 }), /65 с.*проверка ещё идёт/);
+assert.match(common.checkTiming({ ...timing, now: 1090 }), /90 с.*проверка ещё идёт/);
+assert.match(common.checkTiming({ ...timing, now: 990 }), /прошло 0 с/);
+console.log('7 check timing scenarios passed');
 
 const routine = { state: 'done', last_check_epoch: 10, last_check_verdict: 'ok', has_base: true };
 const candidate = { ...routine, last_check_verdict: 'bad', report_epoch: 20, block_epoch: 20 };
@@ -83,7 +93,8 @@ assert.equal(rejected.children[3].children[1].children, 'Вернул. Новы�
 console.log('4 apply feedback scenarios passed');
 
 const homeSource = join(__dirname, '../../openwrt/luci-app-ytbest/htdocs/luci-static/resources/view/ytbest/home.js');
-const home = vm.runInNewContext('(function () {' + readFileSync(homeSource, 'utf8') + '})()', {
+const home = vm.runInNewContext('String.prototype.format = function (value) { return this.replace(/%[sd]/, value); };\n' +
+	'(function () {' + readFileSync(homeSource, 'utf8') + '})()', {
 	view: { extend: value => value },
 	yc: { ...common, mobileNav: () => '' },
 	ui: { createHandlerFn: (_, callback) => callback },
@@ -119,7 +130,11 @@ assert.deepEqual(iphoneResult.filter(node => node.tag === 'select').map(node => 
 const edited = elements(home.ytbDraw({ st: { ...status, apply_epoch: 12, apply_conflict: true }, last: audit }));
 assert.ok(edited.some(node => node.tag === 'button' && node.children === 'Подготовить стратегию для iPhone' && !node.attributes.disabled));
 assert.equal(edited.some(node => node.tag === 'select'), false);
-console.log('12 homepage layout assertions passed');
+const checking = elements(home.ytbDraw({ st: { ...status, ...timing, running: true, kind: 'check' }, last: audit }));
+assert.ok(checking.some(node => typeof node.children === 'string' && node.children.includes('осталось примерно 35 с')));
+const finished = elements(home.ytbDraw({ st: { ...status, kind: 'check', rc: 0, check_elapsed_sec: 68 }, last: audit }));
+assert.ok(finished.some(node => node.children === 'Автопроверка заняла 68 с.'));
+console.log('14 homepage layout assertions passed');
 
 const searchSource = join(__dirname, '../../openwrt/luci-app-ytbest/htdocs/luci-static/resources/view/ytbest/search.js');
 const search = vm.runInNewContext('String.prototype.format = function (...a) { let i=0; return this.replace(/%s/g, () => a[i++]); };' +
