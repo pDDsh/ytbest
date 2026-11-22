@@ -54,7 +54,9 @@ jobs:
       - name: Mock tests 1.4
         run: sh tests/mock/edge14.sh
       - name: Candidate apply guard
-        run: sh tests/mock/edge15.sh
+        run: |
+          sh tests/mock/edge15.sh
+          sh tests/mock/reapply.sh
       - name: rpcd plugin
         run: sh tests/mock/rpcd.sh
 

@@ -7,6 +7,7 @@ const source = join(__dirname, '../../openwrt/luci-app-ytbest/htdocs/luci-static
 const common = vm.runInNewContext('(function () {' + readFileSync(source, 'utf8') + '})()', {
 	baseclass: { extend: value => value },
 	rpc: { declare: () => () => {} },
+	E: (tag, attributes, children) => ({ tag, attributes, children }),
 	_: text => text
 });
 
@@ -61,4 +62,15 @@ for (const [name, state, current, next, same, report, action, title] of results)
 const verified = comparison({ ...stamp, blocktest_verdict: 'better', apply_allowed: true }, 'active', 'new', false, scoreReport);
 assert.equal(verified.scores.current.join('/'), '9/20/45');
 assert.equal(verified.scores.candidate.join('/'), '15/20/75');
+assert.equal(comparison({ ...stamp, blocktest_verdict: 'same' }, 'active', 'new', false, scoreReport).secondary, true);
+assert.equal(comparison({ ...stamp, blocktest_verdict: 'worse' }, 'active', 'new', false, scoreReport).repeat, true);
 console.log(results.length + ' comparison scenarios passed');
+
+const done = { state: 'done', kind: 'apply', rc: 0 };
+assert.equal(common.applyOutcome(done, 'Готово').children[0].children, 'Стратегия обновлена');
+assert.equal(common.applyOutcome(done, 'Эта стратегия уже используется').children[0].children, 'Эта стратегия уже используется');
+const rejected = common.applyOutcome({ ...done, rc: 1 }, 'Вернул. Новый блок не вставлен.');
+assert.equal(rejected.children[0].children, 'Применение не завершилось');
+assert.equal(rejected.children[2].tag, 'details');
+assert.equal(rejected.children[2].children[1].children, 'Вернул. Новый блок не вставлен.');
+console.log('3 apply feedback scenarios passed');

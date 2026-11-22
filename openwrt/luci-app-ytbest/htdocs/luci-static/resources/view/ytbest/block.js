@@ -34,12 +34,12 @@ function comparison(st, current, candidate, same, report) {
 	if (st.apply_allowed && st.blocktest_verdict === 'better')
 		return { title: _('Новая стратегия лучше по замеру'), text: _('Её можно применить. Затем проверьте видео на своих устройствах.'), scores: scores, action: 'apply' };
 	if (st.blocktest_verdict === 'better')
-		return { title: _('Сравнение нужно повторить'), text: _('Прежний результат больше не разрешает применение новой стратегии.'), action: 'blocktest' };
+		return { title: _('Сравнение нужно повторить'), text: _('Прежний результат больше не разрешает применение новой стратегии.'), action: 'blocktest', repeat: true };
 	if (st.blocktest_accepted && scores.current && scores.candidate) {
 		if (st.blocktest_verdict === 'worse')
-			return { title: _('В последнем замере текущая стратегия лучше'), text: _('Оставьте текущую стратегию.'), scores: scores, action: 'blocktest' };
+			return { title: _('В последнем замере текущая стратегия лучше'), text: _('Оставьте текущую стратегию.'), scores: scores, action: 'blocktest', repeat: true, secondary: true };
 		if (st.blocktest_verdict === 'same')
-			return { title: _('В последнем замере заметной разницы нет'), text: _('У новой стратегии нет подтверждённого преимущества.'), scores: scores, action: 'blocktest' };
+			return { title: _('В последнем замере заметной разницы нет'), text: _('У новой стратегии нет подтверждённого преимущества.'), scores: scores, action: 'blocktest', repeat: true, secondary: true };
 	}
 	return { title: _('Сравнение не дало ответа'), text: _('Сопоставимых результатов для двух стратегий нет.'), action: 'blocktest' };
 }
@@ -59,7 +59,7 @@ return view.extend({
 
 	ytbDraw: function(d) {
 		var st = d.st, self = this, out = [], busy = yc.busy(st);
-		var current = d.cur.block || '', candidate = d.newb || '';
+		var current = d.cur.block || '', candidate = st.report_epoch > st.block_epoch ? '' : d.newb || '';
 		var df = yc.diff(current, candidate);
 		var result = comparison(st, current, candidate, df.same, d.bt);
 		function strategy(label, hint, score) {
@@ -75,9 +75,9 @@ return view.extend({
 				strategy(_('Новая стратегия'), candidate ? df.same ? _('Уже используется') : _('Из последнего подбора · ещё не применяется') : _('Варианта пока нет'), result.scores && result.scores.candidate)
 			]),
 			result.scores ? E('p', { 'class': 'ytb-muted' }, _('Замер двух стратегий: %s').format(yc.dmhm(st.blocktest_epoch))) : '',
-			result.action ? E('button', { 'class': 'btn cbi-button-action', disabled: busy ? '' : null,
+			result.action ? E('button', { 'class': result.secondary ? 'btn' : 'btn cbi-button-action', disabled: busy ? '' : null,
 				click: ui.createHandlerFn(this, function() { return yc.runStep({ kind: result.action }, self); })
-			}, result.action === 'apply' ? _('Применить новую стратегию') : _('Сравнить стратегии · ~4 мин')) : '',
+			}, result.action === 'apply' ? _('Применить новую стратегию') : result.repeat ? _('Повторить сравнение · ~4 мин') : _('Сравнить стратегии · ~4 мин')) : '',
 			result.search ? E('a', { 'class': 'btn cbi-button-action', href: L.url('admin/services/ytbest/details/search') }, _('Открыть подбор')) : '',
 			current || candidate ? E('details', { 'data-ytb-disclosure': 'diff' }, [
 				E('summary', {}, _('Показать технические различия')),
@@ -88,7 +88,7 @@ return view.extend({
 				])
 			]) : '',
 			d.bt ? E('details', { 'data-ytb-disclosure': 'comparison-report' }, [
-				E('summary', {}, _('Полный журнал последней проверки')),
+				E('summary', {}, st.blocktest_verdict === 'current' ? _('Отчёт замера текущей стратегии') : _('Подробный отчёт сравнения')),
 				E('div', { 'class': 'ytb-pre' }, d.bt)
 			]) : '',
 			d.partial ? E('p', { 'class': 'ytb-muted' }, _('Прерванный подбор сохранил частичный результат. Он не участвует в этом сравнении.')) : ''
@@ -146,8 +146,8 @@ return view.extend({
 		]));
 
 		return E('div', { 'class': 'ytb-shell' }, [
-			yc.mobileNav('details'), E('h2', {}, _('Сравнение стратегий')), yc.banners(st, self), yc.progress(st, d.log, self)
-		].concat(out, [yc.lastJob(st, d.log)]));
+			yc.mobileNav('details'), E('h2', {}, _('Сравнение стратегий')), yc.banners(st, self), yc.progress(st, d.log, self), yc.applyOutcome(st, d.log)
+		].concat(out, [st.kind === 'apply' ? '' : yc.lastJob(st, d.log)]));
 	},
 
 	render: function(data) {

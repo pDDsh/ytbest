@@ -37,7 +37,8 @@ return view.extend({
 		var active = st.running || st.first_running;
 		var applied = !!st.apply_epoch;
 		var busy = yc.busy(st);
-		var justApplied = applied && !st.apply_conflict && st.kind === 'apply' && st.state === 'done' && !st.rc && st.now - st.apply_epoch < 900;
+		var justApplied = applied && !st.apply_conflict && st.kind === 'apply' && st.state === 'done' && !st.rc &&
+			st.now - st.apply_epoch < 900 && (d.log || '').indexOf('Эта стратегия уже используется') < 0;
 		var score = check.when ? E('dl', { 'class': 'ytb-status-score' }, [
 			[_('Сайт'), check.site < 0 ? '—' : check.site + '%'],
 			[_('Видеосерверы'), check.nodes < 0 ? '—' : check.nodes + '%']
@@ -65,7 +66,7 @@ return view.extend({
 			]);
 		} else if(justApplied && !allOk) {
 			action=E('div',{ 'class':'ytb-next' },[
-				E('h3',{},_('Новая стратегия применена')),
+				E('h3',{},_('Проверьте видео')),
 				E('p',{},_('Откройте YouTube на телефоне и компьютере. Отметьте результат ниже.'))
 			]);
 		} else if(st.state !== undefined && !st.zapret_running && !busy) {
@@ -131,6 +132,7 @@ return view.extend({
 			yc.mobileNav('overview'),
 			E('div',{ 'class':'ytb-home-head' },[E('h2',{},_('YouTube')),undo]),
 			warning,
+			yc.applyOutcome(st, d.log),
 			E('section',{ 'class':'ytb-panel ytb-statuscard' },[
 				E('div',{ 'class':'ytb-status-heading' },[E('span',{ 'class':'ytb-status-icon '+statusClass,'aria-hidden':'true' },statusIcon),E('h3',{},statusText)]),
 				E('p',{},statusDetail),score,

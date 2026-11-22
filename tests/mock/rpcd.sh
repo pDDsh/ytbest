@@ -24,6 +24,7 @@ pgrep -x nfqws2 >/dev/null || "$YTB_INIT" start; sleep 0.5
 busybox sh "$PL" list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if "check_start" in d and "status" in d else 1)' && ok "list: valid JSON" || bad "list"
 O=$(call status); [ "$(printf "%s\n" "$O" | J version)" = "$(sed -n 's/^VER=//p' "$S" | head -1)" ] && ok "status: passthrough JSON" || bad "status" "$O"
 [ "$(printf "%s\n" "$O" | J apply_allowed)" = False ] && ok "status: untested candidate cannot be applied" || bad "apply_allowed before comparison" "$O"
+O=$(call apply_start '{"which":"last"}'); [ "$(printf "%s\n" "$O" | J ok)" = False ] && printf "%s\n" "$O" | J msg | grep -q 'не прошла свежее сравнение' && ok "apply_start: rejects before starting a background job" || bad "apply_start invalid" "$O"
 O=$(call check_start '{"attempts":7,"save":0}'); [ "$(printf "%s\n" "$O" | J ok)" = False ] && ok "check_start: attempts validated" || bad "check attempts" "$O"
 O=$(call check_start '{"attempts":10,"save":"1;id"}'); [ "$(printf "%s\n" "$O" | J ok)" = False ] && ok "check_start: save validated" || bad "check save" "$O"
 O=$(call check_start '{"attempts":10,"save":1}'); [ "$(printf "%s\n" "$O" | J ok)" = True ] && ok "check_start: started" || bad "check start" "$O"

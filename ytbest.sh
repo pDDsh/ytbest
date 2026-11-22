@@ -16,7 +16,7 @@
 # Кандидаты: /root/ytbest/candidates.txt (одна стратегия на строку, # — комментарий).
 # Итог: /root/ytbest/last_report.txt и /root/ytbest/last_block.txt (переживают перезагрузку).
 
-VER=1.4.2
+VER=1.4.3
 HELPER_VER=1.4.1
 HELPER_RELEASE=$HELPER_VER
 SELF=$(readlink -f "$0" 2>/dev/null); [ -n "$SELF" ] || SELF=$0
@@ -647,7 +647,7 @@ REFS='--payload=tls_client_hello --lua-desync=fakedsplit:pos=midsld:tcp_seq=1000
 #   write  — новый конфиг: секция 'ytbest' с блоком из файла $RUN/apply.block
 #            перед первой YouTube-секцией, остальные YouTube-секции выключены
 conf_awk() {
-	awk -v MODE="$1" -v WANT="$2" -v HL="$HL" -v TS="$C_SECT" -v BF="$RUN/apply.block" -v SQ="'" '
+	awk -v MODE="$1" -v WANT="${2:-}" -v HL="$HL" -v TS="$C_SECT" -v BF="$RUN/apply.block" -v SQ="'" '
 	function unq(x) { sub(/[[:space:]]+$/, "", x); q = substr(x, 1, 1)
 		if ((q == SQ || q == "\"") && length(x) > 1 && substr(x, length(x), 1) == q) x = substr(x, 2, length(x) - 2)
 		else if (q == SQ || q == "\"") x = substr(x, 2)
@@ -991,6 +991,7 @@ do_fix() {
 	# замок на всё время: прослушка здесь, подбор — в фоновой части (она забирает замок себе)
 	take_lock fix || { busy_msg; return 1; }
 	trap 'release_lock' EXIT; trap 'release_lock; exit 1' INT TERM
+	rm -f "$BASE/last_blocktest.state" || return 1
 	: > "$RUN/nodes.rank"
 	if [ $SKIP = 0 ]; then
 		echo "state=running kind=fix mode=sniff cnt=0 total=0 est_min=$((SEC / 60 + 18)) started=$(date +%s) sec=$SEC" > "$STATUS"
@@ -1200,9 +1201,12 @@ do_fixrun() {
 	analyze "$SCR+$FREP" browser 6 "$T0" $HARD
 	{ echo; echo "Повторы: $SCR на всех кандидатов (отсев) + ещё $FREP на $FIN финалистов. Вставить блок: ytbest apply (с копией и откатом)."; } >> "$RUN/report.txt"
 	# 6) блок целиком (circular), новый против текущего: 8 соединений подряд на адрес
+	FTCONF=""; FTBLOCK=""
 	if [ -s "$RUN/block.txt" ] && [ -f "$AUTOLUA" ]; then
 		PH=blocktest
-		block_test "$RUN/block.txt" 8 $HARD >> "$RUN/report.txt"
+		FTCONF=$(file_sig "$CONF"); FTBLOCK=$(file_sig "$RUN/block.txt")
+		block_test "$RUN/block.txt" 8 $HARD > "$RUN/fix.comparison"
+		cat "$RUN/fix.comparison" >> "$RUN/report.txt"
 	fi
 	# предпроверка — в начало отчёта
 	{ echo "=== ytbest fix: аварийный подбор ==="
@@ -1213,6 +1217,10 @@ do_fixrun() {
 	restore_zapret
 	cp "$RUN/report.txt" "$BASE/last_report.txt" 2>/dev/null
 	cp "$RUN/block.txt" "$BASE/last_block.txt" 2>/dev/null
+	if [ -n "$FTCONF" ] && [ -n "$FTBLOCK" ] &&
+		[ "$(file_sig "$CONF")" = "$FTCONF" ] && [ "$(file_sig "$BASE/last_block.txt")" = "$FTBLOCK" ]; then
+		publish_blocktest "$RUN/fix.comparison" "$FTCONF" "$FTBLOCK"
+	fi
 	save_tables fix
 	persist_done
 	echo "state=done kind=fix" > "$STATUS"
@@ -1243,6 +1251,25 @@ candidate_apply_allowed() {
 		grep -q 'blockcheck2 ПРИНЯЛ' "$BASE/last_blocktest.txt" 2>/dev/null && grep -q '^Новый блок лучше' "$BASE/last_blocktest.txt" 2>/dev/null
 }
 
+publish_blocktest() {
+	# First invalidate the old result. The report and its three signatures must agree.
+	rm -f "$BASE/last_blocktest.state" &&
+		cp "$1" "$BASE/last_blocktest.txt" || return 1
+	[ -n "$2" ] && [ -n "$3" ] || return 0
+	local report_sig
+	report_sig=$(file_sig "$BASE/last_blocktest.txt")
+	[ -n "$report_sig" ] || return 1
+	printf 'CONF_SIG=%s\nBLOCK_SIG=%s\nREPORT_SIG=%s\n' "$2" "$3" "$report_sig" > "$BASE/last_blocktest.state.tmp" &&
+		chmod 600 "$BASE/last_blocktest.state.tmp" &&
+		mv -f "$BASE/last_blocktest.state.tmp" "$BASE/last_blocktest.state"
+}
+
+apply_input_ok() {
+	local err
+	err=$(valid_block "$1") || { echo "Блок не годится: $err"; return 1; }
+	candidate_apply_allowed "$1" || { echo "Новая стратегия не прошла свежее сравнение. Откройте «Вариант и откат» и сравните стратегии."; return 1; }
+}
+
 restart_zapret() {
 	"$ZINIT" restart >/dev/null 2>&1
 	i=0
@@ -1261,15 +1288,16 @@ do_apply() {
 		esac
 	done
 	[ -f "$CONF" ] || { echo "Нет $CONF"; return 1; }
-	E=$(valid_block "$BF") || { echo "Блок не годится: $E"; return 1; }
-	if ! candidate_apply_allowed "$BF"; then
-		echo "Новый вариант не прошёл свежую проверку против текущих настроек. Проверьте его заново в LuCI → Подробности → Вариант и откат."
-		return 1
-	fi
+	apply_input_ok "$BF" || return 1
 	if W=$(busy_other); then echo "Сейчас нельзя: $W."; return 1; fi
 	tr -d '\r' < "$BF" | grep -v '^[[:space:]]*$' > "$RUN/apply.block"
 	conf_awk list > "$RUN/apply.list" 2>/dev/null
 	ONS=$(awk -F'\t' '$2 == 1 && $3 == 1 && $1 != "ytbest" { printf "%s%s", (n++ ? " " : ""), $1 }' "$RUN/apply.list")
+	if [ -z "$ONS" ] && awk -F'\t' '$1 == "ytbest" && $2 == 1 && $3 == 1 { found = 1 } END { exit !found }' "$RUN/apply.list" &&
+		[ "$(conf_awk script ytbest)" = "$(cat "$RUN/apply.block")" ]; then
+		echo "Эта стратегия уже используется в секции ytbest. Настройки не изменены."
+		return 0
+	fi
 	grep -q "	1$" "$RUN/apply.list" || { echo "В $CONF нет ни одной стратегии с hostlist '$HL' — не знаю, куда вставлять."; return 1; }
 	echo "Новый блок ($BF):"
 	sed 's/^/    /' "$RUN/apply.block"
@@ -1304,12 +1332,10 @@ do_apply() {
 	fi
 	write_conf "$RUN/zapret2.new" || { echo "Конфиг не изменён."; return 1; }
 	touch "$RUN/apply.inserted"
-	state_put "$BK" "$(echo "$ONS" | tr -cd 'A-Za-z0-9_ .-')" "$(date '+%d.%m.%Y %H:%M')"
-	cp "$CONF" "$BASE/apply.after"
 	echo "Конфиг записан, перезапускаю Zapret2..."
 	if ! restart_zapret; then
 		echo "Zapret2 не запустился с новым конфигом — возвращаю как было."
-		rm -f "$RUN/apply.inserted"; write_conf "$BK" || cp "$BK" "$CONF"; restart_zapret || echo "Zapret2 не запускается и со старым конфигом — проверьте: /etc/init.d/zapret2 start; logread | grep zapret"; rm -f "$BASE/apply.state" "$BASE/apply.after"; return 1
+		rm -f "$RUN/apply.inserted"; write_conf "$BK" || cp "$BK" "$CONF"; restart_zapret || echo "Zapret2 не запускается и со старым конфигом — проверьте: /etc/init.d/zapret2 start; logread | grep zapret"; return 1
 	fi
 	if [ -n "$PRE" ]; then
 		sleep 3
@@ -1333,18 +1359,27 @@ do_apply() {
 		fi
 		if [ $WORSE = 1 ]; then
 			echo "Стало заметно хуже — возвращаю прежний конфиг."
-			rm -f "$RUN/apply.inserted"; write_conf "$BK" || cp "$BK" "$CONF"; rm -f "$BASE/apply.state" "$BASE/apply.after"
-			if restart_zapret; then echo "Вернул. Новый блок не вставлен."
+			rm -f "$RUN/apply.inserted"; write_conf "$BK" || cp "$BK" "$CONF"
+			if restart_zapret; then
+				[ ! -s "$RUN/apply.pre" ] || cp "$RUN/apply.pre" "$BASE/check.last"
+				echo "Вернул. Новый блок не вставлен."
 			else echo "Конфиг вернул, но Zapret2 НЕ запустился: /etc/init.d/zapret2 start; logread | grep -i zapret"; fi
 			return 1
 		fi
 	fi
 	rm -f "$RUN/apply.inserted"
+	if ! cp "$CONF" "$BASE/apply.after.tmp" ||
+		! state_put "$BK" "$(echo "$ONS" | tr -cd 'A-Za-z0-9_ .-')" "$(date '+%d.%m.%Y %H:%M')" ||
+		! mv -f "$BASE/apply.after.tmp" "$BASE/apply.after"; then
+		rm -f "$BASE/apply.after.tmp"
+		echo "Новая стратегия используется, но не удалось записать данные отката. Копия прежней: ${BK##*/}."
+		return 1
+	fi
 	# 1.4: замер до/после — для LuCI («Блок и откат»)
 	rm -f "$BASE/apply.pre" "$BASE/apply.post"
 	[ -n "$PRE" ] && [ -s "$RUN/apply.pre" ] && cp "$RUN/apply.pre" "$BASE/apply.pre" && [ -s "$BASE/check.last" ] && cp "$BASE/check.last" "$BASE/apply.post"
 	echo
-	echo "Готово: работает блок 'ytbest'. Проверьте ДОМА 4K-ролик пару минут и айфон."
+	echo "Готово: работает блок 'ytbest'. Стратегия обновлена; имя секции осталось ytbest. Проверьте 4K-ролик и телефон."
 	echo "Если хуже, чем было:  ytbest undo   (вернёт конфиг из $BK)"
 	echo "Если всё хорошо:      ytbest check --save   (запомнить как эталон)"
 }
@@ -1607,7 +1642,7 @@ do_blocktest() {
 	# Свяжем результат проверки с точной версией настроек и кандидата.
 	{
 		echo "CONF_SIG=$(file_sig "$CONF")"
-		echo "BLOCK_SIG=$(file_sig "$RUN/blk.new")"
+		echo "BLOCK_SIG=$([ -s "$RUN/blk.new" ] && file_sig "$RUN/blk.new")"
 	} > "$RUN/blk.test-state" || return 1
 	{ [ -s "$BASE/nodes.txt" ] && tr -d '\r' < "$BASE/nodes.txt" | grep -vE '^[[:space:]]*(#|$)'; } \
 		| grep -E '^[A-Za-z0-9.-]+$' | awk '{ sn = $0; sub(/^rr?[0-9]+---/, "", sn); if (!seen[sn]++) print }' | head -2 > "$RUN/blk.nodes"
@@ -1642,15 +1677,9 @@ do_blkrun() {
 	{ echo "=== ytbest blocktest: блок целиком одной строкой ($(date '+%d.%m.%Y %H:%M')) ==="
 	  block_test "$RUN/blk.new" "$BR" "$@"; } > "$RUN/blk/report.tmp" 2>&1
 	restore_zapret
-	rm -f "$BASE/last_blocktest.state" || exit 1
-	if cp "$RUN/blk/report.tmp" "$BASE/last_blocktest.txt" && [ -s "$RUN/blk.new" ]; then
-		{
-			cat "$RUN/blk.test-state" &&
-				echo "REPORT_SIG=$(file_sig "$BASE/last_blocktest.txt")"
-		} > "$BASE/last_blocktest.state.tmp" &&
-			chmod 600 "$BASE/last_blocktest.state.tmp" &&
-			mv -f "$BASE/last_blocktest.state.tmp" "$BASE/last_blocktest.state"
-	fi
+	publish_blocktest "$RUN/blk/report.tmp" \
+		"$(sed -n 's/^CONF_SIG=//p' "$RUN/blk.test-state")" \
+		"$(sed -n 's/^BLOCK_SIG=//p' "$RUN/blk.test-state")" || exit 1
 	echo "state=done kind=blocktest" > "$STATUS"
 	echo "$(date '+%H:%M:%S') готово" >> "$RUN/run.log"
 }
@@ -1711,6 +1740,9 @@ bg_start() {
 	W=$1; shift
 	case "$W" in check|fix|blocktest) if W2=$(busy_other); then echo "Сейчас нельзя: $W2."; return 1; fi ;; esac
 	take_lock "$W" || { busy_msg; return 1; }
+	if [ "$W" = apply ] && [ $# -eq 0 ] && ! apply_input_ok "$BASE/last_block.txt"; then
+		release_lock; return 1
+	fi
 	rotate_log
 	echo "state=running kind=$W mode=$W cnt=0 total=0 est_min=$(bg_est "$W") started=$(date +%s)" > "$STATUS"
 	setsid /bin/sh "$SELF" _bg "$W" "$@" >> "$RUN/run.log" 2>&1 < /dev/null &
@@ -1726,7 +1758,7 @@ do_bg() {
 	echo "$(date '+%d.%m.%Y %H:%M:%S') ytbest $BGW $* (фоном)"
 	case "$BGW" in
 		check) trap 'echo "state=stopped kind=check" > "$STATUS"; exit 1' INT TERM HUP; do_check "$@" ;;
-		apply) trap '[ -f "$RUN/apply.inserted" ] && echo "Прервано после вставки блока — автооткат не выполнен. Вернуть как было: ytbest undo"; echo "state=stopped kind=apply" > "$STATUS"; exit 1' INT TERM HUP; do_apply -y "$@" ;;
+		apply) trap '[ -f "$RUN/apply.inserted" ] && echo "Прервано после записи. Прежняя стратегия: ytbest undo ${BK##*/}"; echo "state=stopped kind=apply" > "$STATUS"; exit 1' INT TERM HUP; do_apply -y "$@" ;;
 		undo) trap 'echo "state=stopped kind=undo" > "$STATUS"; exit 1' INT TERM HUP; do_undo "$@" ;;
 		nodes) trap 'pkill -f "[y]tsniff" 2>/dev/null; echo "state=stopped kind=nodes" > "$STATUS"; exit 1' INT TERM HUP; do_nodes "$@" ;;
 		fix) do_fix "$@" ;;
@@ -2088,7 +2120,7 @@ case "$1" in
 	helper) shift; do_helper "$@" ;;
 	_first) shift; do_firstrun "$@" ;;
 	apply) shift; take_lock apply || { busy_msg; exit 1; }; trap 'release_lock' EXIT
-		trap '[ -f "$RUN/apply.inserted" ] && echo "Прервано после вставки блока — автооткат не выполнен. Вернуть как было: ytbest undo"; exit 1' INT TERM HUP
+		trap '[ -f "$RUN/apply.inserted" ] && echo "Прервано после записи. Прежняя стратегия: ytbest undo ${BK##*/}"; exit 1' INT TERM HUP
 		do_apply "$@" ;;
 	undo) shift; take_lock undo || { busy_msg; exit 1; }; trap 'release_lock' EXIT; trap 'exit 1' INT TERM HUP; do_undo "$@" ;;
 	blocktest) shift; do_blocktest "$@" ;;

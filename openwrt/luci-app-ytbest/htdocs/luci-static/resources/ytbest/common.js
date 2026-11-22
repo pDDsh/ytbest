@@ -338,8 +338,10 @@ var Common = baseclass.extend({
 		if (report && report >= checked && report > applied && st.kind === 'fix' && st.state === 'done')
 			return { kind: 'check', title: _('Поиск не предложил новую стратегию'), text: _('Текущая стратегия осталась в работе.'), label: _('Проверить текущую стратегию') };
 		if ([ 'bad', 'cut', 'site' ].indexOf(verdict) >= 0)
-			return { kind: 'fix', title: _('Проверка выявила проблему'), text: _('Можно подобрать новую стратегию. Поиск занимает около 20–25 минут.'), label: _('Подобрать новую стратегию') };
-		if (verdict === 'changed' || verdict === 'weak' || verdict === 'incomplete' || verdict === 'nodata')
+			return { kind: 'fix', title: _('Проверка выявила проблему'), text: _('Подбор займёт около 20–25 минут. На время остановки Zapret2 YouTube и Discord могут стать недоступны.'), label: _('Подобрать новую стратегию') };
+		if (verdict === 'changed')
+			return { kind: 'check', title: _('Видеосерверы изменились'), text: _('Данных для сравнения недостаточно: обновите список видеосерверов ниже и повторите проверку.'), label: _('Проверить текущую стратегию') };
+		if (verdict === 'weak' || verdict === 'incomplete' || verdict === 'nodata')
 			return { kind: 'check', title: _('Проверьте ещё раз'), text: verdict === 'weak' ? _('Небольшое ухудшение может быть случайным. Повторите замер примерно через 10 минут.') : _('Данных пока недостаточно для решения о замене стратегии.'), label: _('Проверить текущую стратегию') };
 		if (verdict === 'ok')
 			return { kind: 'check', title: st.has_base ? _('Поиск новой стратегии не нужен') : _('Проверка прошла'), text: st.has_base ? _('Если видео у вас работает, оставьте текущую стратегию.') : _('Роутер получил ответ. Сравнивать с прошлым пока не с чем.'), label: _('Проверить ещё раз') };
@@ -353,9 +355,9 @@ var Common = baseclass.extend({
 		case 'check_save': return self.act(callCheck(20, 1), view);
 		case 'check': return self.act(callCheck(20, 0), view);
 		case 'nodes': return self.confirm(_('Найти видеосерверы'), _('Сразу после запуска включите видео на компьютере или телефоне в сети роутера. Когда сбор завершится, повторите проверку.'), _('Начать сбор'), 'cbi-button-action', function() { self.act(callNodes(), view); });
-		case 'fix': return self.confirm(_('Найти новые настройки'), _('Поиск займёт около 20–25 минут. Во время поиска YouTube и Discord дома будут недоступны. Первые две минуты смотрите видео на компьютере или телефоне в сети этого роутера — так находятся видеосерверы.'), _('Начать поиск'), 'cbi-button-action', function() { self.act(callFix(1), view); });
-		case 'blocktest': return self.confirm(_('Проверить новый вариант'), _('Роутер сравнит новый вариант с текущими настройками. Проверка займёт около 4 минут; в это время YouTube и Discord дома будут недоступны.'), _('Проверить вариант'), 'cbi-button-action', function() { self.act(callBlocktest('last'), view); });
-		case 'apply': return self.confirm(_('Использовать новые настройки'), _('Перед изменением будет сохранена копия текущей конфигурации. Роутер проверит результат и вернёт прежние настройки, если станет заметно хуже. После применения отдельно проверьте видео на компьютере и телефоне.'), _('Использовать настройки'), 'cbi-button-action', function() { self.act(callApply('last'), view); });
+		case 'fix': return self.confirm(_('Подобрать новую стратегию'), _('Подбор займёт около 20–25 минут. YouTube и Discord могут стать недоступны. Сразу после запуска включите видео на компьютере или телефоне в сети роутера, чтобы он нашёл видеосерверы.'), _('Начать подбор'), 'cbi-button-action', function() { self.act(callFix(1), view); });
+		case 'blocktest': return self.confirm(_('Сравнить стратегии'), _('Роутер сравнит новую и текущую стратегии за 4 минуты. На это время YouTube и Discord могут стать недоступны.'), _('Начать сравнение'), 'cbi-button-action', function() { self.act(callBlocktest('last'), view); });
+		case 'apply': return self.confirm(_('Применить новую стратегию'), _('Роутер сохранит копию настроек и обновит содержимое секции ytbest. Если после проверки стало заметно хуже, он вернёт прежнюю стратегию. После применения проверьте видео на своих устройствах.'), _('Применить стратегию'), 'cbi-button-action', function() { self.act(callApply('last'), view); });
 		}
 	},
 
@@ -405,6 +407,23 @@ var Common = baseclass.extend({
 	},
 
 	/* итог фоновой задачи (check/apply/undo/nodes): хвост run.log */
+	applyOutcome: function(st, log) {
+		if (st.kind !== 'apply' || st.running || ['done', 'failed', 'stopped'].indexOf(st.state) < 0) return '';
+		var lines = (log || '').split('\n').filter(function(line) { return line.trim().length; });
+		var failed = st.state !== 'done' || st.rc !== 0;
+		var same = lines.some(function(line) { return line.indexOf('Эта стратегия уже используется') >= 0; });
+		var title = failed ? _('Применение не завершилось') : same ? _('Эта стратегия уже используется') : _('Стратегия обновлена');
+		return E('section', { 'class': 'ytb-panel', role: 'status' }, [
+			E('h3', {}, title),
+			E('p', {}, failed ? _('Откройте отчёт, чтобы узнать причину и что произошло с настройками.') :
+				same ? _('Настройки остались прежними.') : _('Имя секции осталось ytbest. Проверьте воспроизведение видео.')),
+			failed && lines.length ? E('details', { 'data-ytb-disclosure': 'apply-outcome', open: '' }, [
+				E('summary', {}, _('Отчёт о применении')),
+				E('div', { 'class': 'ytb-pre' }, lines.slice(-12).join('\n'))
+			]) : ''
+		]);
+	},
+
 	lastJob: function(st, log) {
 		if (!st || st.running || [ 'done', 'failed' ].indexOf(st.state) < 0 || [ 'check', 'apply', 'undo', 'nodes', 'fix', 'blocktest' ].indexOf(st.kind) < 0) return E('div');
 		var name = { check: _('проверка'), apply: _('вставка блока'), undo: _('откат'), nodes: _('поиск узлов'), fix: _('подбор'), blocktest: _('проверка блока') }[st.kind];

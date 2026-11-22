@@ -104,7 +104,9 @@ sleep 2; K=$(run status --json | J kind); [ "$K" = fix ] && ok "fix -b: json kin
 wait_done; grep -q '^state=done kind=fix' "$YTB_RUN/status" && [ -s "$YTB_BASE/last_block.txt" ] && ok "fix -b: done" || bad "fix -b done" "$(cat "$YTB_RUN/status"; tail -5 "$YTB_RUN/run.log")"
 head -1 "$YTB_BASE/counts.tsv" | grep -q '^#ytbest-format=2' && [ -s "$YTB_BASE/last_cand.txt" ] && [ -s "$YTB_BASE/nodes.class" ] && ok "fix: counts.tsv, last_cand.txt, nodes.class saved" || bad "fix tables"
 [ -s "$YTB_RUN/run.log.1" ] && ok "run.log rotated to run.log.1" || bad "run.log rotation"
-J2=$(run status --json); [ "$(echo "$J2" | J blocktest_verdict)" = "" ] && [ "$(echo "$J2" | J report_epoch)" -gt 0 ] && ok "status --json: report epoch after fix" || bad "json after fix" "$J2"
+J2=$(run status --json); [ "$(echo "$J2" | J report_epoch)" -gt 0 ] &&
+	[ "$(echo "$J2" | J blocktest_epoch)" -ge "$(echo "$J2" | J block_epoch)" ] &&
+	[ -s "$YTB_BASE/last_blocktest.state" ] && ok "fix publishes the comparison for its saved candidate" || bad "json after fix" "$J2"
 # fix -b refused when a neighbour test runs -> failed status, message in run.log
 reset
 mkdir -p "$YTB_RUN/h"; echo 'sleep 5' > "$YTB_RUN/h/blockcheckw"; busybox sh "$YTB_RUN/h/blockcheckw" & BW=$!; sleep 0.3
